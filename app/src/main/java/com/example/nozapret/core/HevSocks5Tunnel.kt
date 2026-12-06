@@ -41,15 +41,42 @@ class HevSocks5Tunnel {
         return if (isLoaded) jniIsRunning() else false
     }
 
+    data class TunnelStats(
+        val rxBytes: Long = 0L,
+        val txBytes: Long = 0L,
+        val rxPackets: Long = 0L,
+        val txPackets: Long = 0L,
+        val activeSessions: Long = 0L,
+        val lastActivityMs: Long = 0L
+    )
+
+    fun getDetailedStats(): TunnelStats {
+        val raw = getStats()
+        return if (raw.size >= 6) {
+            TunnelStats(
+                rxBytes = raw[0],
+                txBytes = raw[1],
+                rxPackets = raw[2],
+                txPackets = raw[3],
+                activeSessions = raw[4],
+                lastActivityMs = raw[5]
+            )
+        } else if (raw.size >= 2) {
+            TunnelStats(rxBytes = raw[0], txBytes = raw[1])
+        } else {
+            TunnelStats()
+        }
+    }
+
     fun getStats(): LongArray {
         return if (isLoaded) {
             try {
                 TProxyGetStats()
             } catch (_: Exception) {
-                longArrayOf(0L, 0L)
+                longArrayOf(0L, 0L, 0L, 0L, 0L, 0L)
             }
         } else {
-            longArrayOf(0L, 0L)
+            longArrayOf(0L, 0L, 0L, 0L, 0L, 0L)
         }
     }
 

@@ -23,13 +23,13 @@ fun getLocalizedStrategyName(name: String): String {
     return when (name) {
         "Auto (Recommended)" -> stringResource(R.string.strategy_auto)
         "Modern Ultra" -> stringResource(R.string.strategy_modern_ultra)
-        "YouTube/Google Fix" -> stringResource(R.string.strategy_youtube_google_fix)
-        "Discord/UDP Fix" -> stringResource(R.string.strategy_discord_udp_fix)
-        "RU YouTube (Alt)" -> stringResource(R.string.strategy_ru_youtube_alt)
-        "YouTube Fix" -> stringResource(R.string.strategy_youtube_fix)
-        "Discord Fix" -> stringResource(R.string.strategy_discord_fix)
+        "YouTube WS" -> "YouTube WS"
+        "YouTube WS (ALT)" -> "YouTube WS (ALT)"
+        "YouTube WS (ALT 2)" -> "YouTube WS (ALT 2)"
+        "YouTube WS (ALT 3)" -> "YouTube WS (ALT 3)"
+        "YouTube Light (Battery)" -> stringResource(R.string.strategy_youtube_fix)
+        "YouTube TLS Split" -> stringResource(R.string.strategy_tls_split)
         "RU Discord (Alt)" -> stringResource(R.string.strategy_ru_discord_alt)
-        "RU Discord (Alt 2)" -> stringResource(R.string.strategy_ru_discord_alt_2)
         "Discord UDP (Intense)" -> stringResource(R.string.strategy_discord_intense)
         "Discord Mobile (Optimized)" -> stringResource(R.string.strategy_discord_mobile)
         "Discord TLS Split" -> stringResource(R.string.strategy_discord_tls_split)

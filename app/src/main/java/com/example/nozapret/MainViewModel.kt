@@ -65,7 +65,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var proxyHost by settingsManager::proxyHost
     var proxyPort by settingsManager::proxyPort
     var excludeSelf by settingsManager::excludeSelf
-    var globalMode by settingsManager::globalMode
     var customHostList by settingsManager::customHostList
     val selectedPresets get() = settingsManager.selectedPresets
     var themeMode by settingsManager::themeMode
@@ -109,9 +108,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val testResults = mutableStateMapOf<String, Map<String, TlsTestResult>>()
     val currentlyTesting = mutableStateListOf<String>()
 
+    val dnsPings = mutableStateMapOf<String, Long?>()
+
+    private suspend fun measureLaunchDnsPings() = coroutineScope {
+        Config.PRESET_DNS_SERVERS.forEach { preset ->
+            launch {
+                val ping = measureSingleDnsPing(preset.address)
+                withContext(Dispatchers.Main) {
+                    dnsPings[preset.address] = ping
+                }
+            }
+        }
+    }
+
+    private suspend fun measureSingleDnsPing(rawInput: String): Long? = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val endpoint = Config.parseDnsEndpoint(rawInput).getOrNull()
+            val hostOrIp = endpoint?.hostOrIp ?: rawInput
+            val port = endpoint?.port ?: 53
+
+            val socketAddr = if (Config.validateIpAddress(hostOrIp).isSuccess) {
+                InetSocketAddress(InetAddress.getByName(hostOrIp), port)
+            } else {
+                InetSocketAddress(hostOrIp, port)
+            }
+
+            Socket().use { s ->
+                s.connect(socketAddr, 1500)
+            }
+            System.currentTimeMillis() - start
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     val logLines = mutableStateListOf<String>()
     private var logJob: Job? = null
     private var allTestsJob: Job? = null
+    private var isTestingActionInProgress = false
 
     var quickTestUrl by mutableStateOf("")
     var quickTestResult by mutableStateOf<TlsTestResult?>(null)
@@ -207,6 +242,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             loadTestResults()
             startLogCollection()
+            measureLaunchDnsPings()
             checkForUpdates(manual = false)
             observeTestingService()
         }
@@ -338,7 +374,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateProxyHost(h: String) = settingsManager.updateProxyHost(h)
     fun updateProxyPort(p: String) = settingsManager.updateProxyPort(p)
     fun updateExcludeSelf(e: Boolean) = settingsManager.updateExcludeSelf(e)
-    fun updateGlobalMode(g: Boolean) = settingsManager.updateGlobalMode(g)
     fun updateCustomHostList(h: String) = settingsManager.updateCustomHostList(h)
     fun updateThemeMode(m: String) = settingsManager.updateThemeMode(m)
     fun updateSelectedLanguage(l: String) {
@@ -513,7 +548,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication(),
                 name,
                 args,
-                globalMode,
                 bypassedSites
             )
         }
@@ -533,29 +567,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testAllStrategies() {
-        if (allTestsJob?.isActive == true || TestingService.isRunning) {
-            stopAllTests()
-            return
-        }
-        if (bypassedSites.isEmpty()) {
-            viewModelScope.launch {
-                snackbarHostState.showSnackbar(getApplication<Application>().getString(R.string.error_no_sites_testing))
-            }
-            return
-        }
-        
-        allTestsJob = viewModelScope.launch {
-            VpnController.runWithVpnStopped(getApplication()) {
-                val strategies = Config.STRATEGIES.map { it.first }
-                val intent = Intent(getApplication(), TestingService::class.java).apply {
-                    action = TestingService.ACTION_START_TEST_BATCH
-                    putExtra(TestingService.EXTRA_STRATEGIES, ArrayList(strategies))
-                    putExtra(TestingService.EXTRA_CUSTOM_ARGS, customArgs)
-                    putExtra(TestingService.EXTRA_ENABLE_QUIC, enableQuic)
-                    putExtra(TestingService.EXTRA_DNS_SERVER, dnsServer)
-                    putStringArrayListExtra(TestingService.EXTRA_SITES, ArrayList(bypassedSites.filter { it.isNotBlank() && !it.contains("/") }))
+        if (isTestingActionInProgress) return
+        isTestingActionInProgress = true
+
+        viewModelScope.launch {
+            try {
+                if (allTestsJob?.isActive == true || TestingService.isRunning) {
+                    stopAllTests()
+                } else {
+                    if (bypassedSites.isEmpty()) {
+                        snackbarHostState.showSnackbar(getApplication<Application>().getString(R.string.error_no_sites_testing))
+                        return@launch
+                    }
+                    stopAllTests()
+                    delay(200.milliseconds)
+
+                    allTestsJob = launch {
+                        VpnController.runWithVpnStopped(getApplication()) {
+                            val strategies = Config.STRATEGIES.map { it.first }
+                            val intent = Intent(getApplication(), TestingService::class.java).apply {
+                                action = TestingService.ACTION_START_TEST_BATCH
+                                putExtra(TestingService.EXTRA_STRATEGIES, ArrayList(strategies))
+                                putExtra(TestingService.EXTRA_CUSTOM_ARGS, customArgs)
+                                putExtra(TestingService.EXTRA_ENABLE_QUIC, enableQuic)
+                                putExtra(TestingService.EXTRA_DNS_SERVER, dnsServer)
+                                putStringArrayListExtra(TestingService.EXTRA_SITES, ArrayList(bypassedSites.filter { it.isNotBlank() && !it.contains("/") }))
+                            }
+                            getApplication<Application>().startForegroundService(intent)
+                        }
+                    }
                 }
-                getApplication<Application>().startForegroundService(intent)
+            } finally {
+                delay(300.milliseconds)
+                isTestingActionInProgress = false
             }
         }
     }
@@ -950,7 +994,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (config.has("proxyHost")) updateProxyHost(config.getString("proxyHost"))
                     if (config.has("proxyPort")) updateProxyPort(config.getString("proxyPort"))
                     if (config.has("excludeSelf")) updateExcludeSelf(config.getBoolean("excludeSelf"))
-                    if (config.has("globalMode")) updateGlobalMode(config.getBoolean("globalMode"))
                     if (config.has("theme")) updateThemeMode(config.getString("theme"))
                     if (config.has("language")) updateSelectedLanguage(config.getString("language"))
                     if (config.has("primaryColor")) updateCustomPrimaryColor(config.getInt("primaryColor"))

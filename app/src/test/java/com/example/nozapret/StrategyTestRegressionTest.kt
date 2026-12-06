@@ -57,17 +57,17 @@ class StrategyTestRegressionTest {
     @Test
     fun testFakeSniResolution() {
         val map = mapOf("Auto (Recommended)" to "myfakesni.com")
-        val resolved = Config.resolveFakeSni("Auto (Recommended)", map, listOf("default.com"), false)
+        val resolved = Config.resolveFakeSni("Auto (Recommended)", map, listOf("default.com"))
         assertEquals("myfakesni.com", resolved)
     }
 
     @Test
     fun testStrategySwitchingAndArgResolution() {
-        val ytArgs = Config.getStrategyArgs("YouTube/Google Fix", enableQuic = false)
-        val discordArgs = Config.getStrategyArgs("Discord/UDP Fix", enableQuic = false)
+        val ytArgs = Config.getStrategyArgs("YouTube WS", enableQuic = false)
+        val discordArgs = Config.getStrategyArgs("RU Discord (Alt)", enableQuic = false)
         assertFalse(ytArgs.contentEquals(discordArgs))
-        assertTrue(ytArgs.contains("--tlsrec"))
-        assertFalse(discordArgs.contains("--tlsrec"))
+        assertTrue(ytArgs.contains("-s1+s"))
+        assertFalse(discordArgs.contains("-s1+s"))
     }
 
     @Test
@@ -327,7 +327,7 @@ class StrategyTestRegressionTest {
 
     @Test
     fun testFakeSniDefaultIsGoogleDotCom() {
-        val resolved = Config.resolveFakeSni("Auto (Recommended)", emptyMap(), emptyList(), false)
+        val resolved = Config.resolveFakeSni("Auto (Recommended)", emptyMap(), emptyList())
         assertEquals("google.com", resolved)
     }
 
@@ -361,10 +361,6 @@ class StrategyTestRegressionTest {
 
     @Test
     fun testDiscordStrategiesArguments() {
-        val discordUdpArgs = Config.getStrategyArgs("Discord/UDP Fix")
-        assertTrue(discordUdpArgs.contains("--disorder"))
-        assertTrue(discordUdpArgs.contains("--udp-fake"))
-
         val ruDiscordAltArgs = Config.getStrategyArgs("RU Discord (Alt)")
         assertTrue(ruDiscordAltArgs.contains("google.com"))
         assertFalse(ruDiscordAltArgs.contains("www.google.com"))

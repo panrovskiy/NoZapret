@@ -47,7 +47,6 @@ fun PreviewHomeTabDisconnected() {
             onToggleVpn = {},
             proxyHost = "127.0.0.1",
             proxyPort = "1080",
-            globalMode = false,
             committedStats = emptyMap(),
             bypassedSitesCount = 0,
             onStrategySelected = {},
@@ -69,7 +68,6 @@ fun PreviewHomeTabConnected() {
             onToggleVpn = {},
             proxyHost = "127.0.0.1",
             proxyPort = "1080",
-            globalMode = false,
             committedStats = emptyMap(),
             bypassedSitesCount = 0,
             onStrategySelected = {},
@@ -97,28 +95,6 @@ fun PreviewSettingsGeneral() {
                 }
             }
         }
-    }
-}
-
-@Preview(showBackground = true, name = "Home Tab - Global Mode")
-@Composable
-fun PreviewHomeTabGlobal() {
-    NoZapretTheme {
-        HomeTab(
-            isEnabled = true,
-            vpnStartTime = System.currentTimeMillis() - 600000L, // 10 minutes ago
-            selectedStrategy = "Auto (Recommended)",
-            pinnedStrategies = emptyList(),
-            selectedPresets = emptyList(),
-            onToggleVpn = {},
-            proxyHost = "127.0.0.1",
-            proxyPort = "1080",
-            globalMode = true,
-            committedStats = emptyMap(),
-            bypassedSitesCount = 0,
-            onStrategySelected = {},
-            onShowStrategyInfo = {}
-        )
     }
 }
 

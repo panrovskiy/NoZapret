@@ -60,8 +60,6 @@
     <string name="run_mode_proxy">Режим проксі (SOCKS5)</string>
     <string name="label_exclude_self">Виключити NoZapret з VPN</string>
     <string name="supporting_exclude_self">Запобігає петлям проксі</string>
-    <string name="label_global_mode">Глобальний режим</string>
-    <string name="supporting_global_mode">Застосовувати десинхронізацію до ВСЬОГО трафіку (ігнорувати список)</string>
     <string name="label_proxy_host">Хост проксі</string>
     <string name="label_proxy_port">Порт проксі</string>
     <string name="label_allowed_apps">Винятки програм із VPN</string>

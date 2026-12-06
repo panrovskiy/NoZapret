@@ -20,7 +20,6 @@ class DataStoreManager(context: Context) {
         val PROXY_HOST = stringPreferencesKey("proxy_host")
         val PROXY_PORT = stringPreferencesKey("proxy_port")
         val EXCLUDE_SELF = booleanPreferencesKey("exclude_self")
-        val GLOBAL_MODE = booleanPreferencesKey("global_mode")
         val CUSTOM_HOST_LIST = stringPreferencesKey("custom_host_list")
         val SELECTED_PRESETS = stringSetPreferencesKey("selected_presets")
         val THEME_MODE = stringPreferencesKey("theme_mode")

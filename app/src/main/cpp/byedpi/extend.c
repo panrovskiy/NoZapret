@@ -608,6 +608,14 @@ static int recv_and_connect(struct poolhd *pool, struct eval *val, int t)
 }
 
 
+static struct desync_params plain_dp = {
+    .ttl = 0,
+    .parts_n = 0,
+    .proto = 0,
+    .hosts = NULL,
+    .ipset = NULL
+};
+
 int connect_hook(struct poolhd *pool, struct eval *val, 
         const union sockaddr_u *dst, evcb_t next)
 {
@@ -621,12 +629,11 @@ int connect_hook(struct poolhd *pool, struct eval *val,
     }
     struct desync_params *dp = find_dp(val, 0, 0, dst);
     if (!dp) {
-        LOG(LOG_E, "drop connection\n");
-        return -1;
+        dp = &plain_dp;
     }
     val->dp = dp;
     
-    if ((dp->hosts || dp->proto) && !val->buff && params.delay_conn) {
+    if ((dp->hosts || dp->proto) && !val->buff && params.delay_conn && val->flag != FLAG_S5) {
         if (resp_error(val->fd, 0, val->flag) < 0) {
             uniperror("send");
             return -1;
@@ -652,8 +659,7 @@ static int setup_conn(struct eval *client, const char *buffer, ssize_t n)
 {
     struct desync_params *dp = find_dp(client, buffer, n, &client->pair->addr);
     if (!dp) {
-        LOG(LOG_E, "drop connection\n");
-        return -1;
+        dp = &plain_dp;
     }
     save_hostname(client, buffer, n);
     client->mark = is_tls_chello(buffer, n);
@@ -826,7 +832,7 @@ ssize_t udp_hook(struct eval *val,
         pair->dp = dp;
     }
     if (!check_round(dp->rounds, r)) {
-        return send(val->fd, buffer, n, 0);
+        return sendto(val->fd, buffer, (size_t)n, 0, &dst->sa, (socklen_t)SA_SIZE(dst));
     }
     LOG(LOG_S, "desync UDP: group=%d, round=%d, fd=%d\n", dp->id, r, val->fd);
     return desync_udp(val->fd, buffer, n, &dst->sa, dp);

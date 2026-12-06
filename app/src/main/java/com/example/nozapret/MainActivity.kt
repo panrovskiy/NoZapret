@@ -161,7 +161,6 @@ fun startVpnService(context: Context, viewModel: MainViewModel) {
         context, 
         viewModel.selectedStrategy, 
         viewModel.customArgs, 
-        viewModel.globalMode, 
         viewModel.bypassedSites
     )
 }
@@ -214,7 +213,7 @@ fun MainScreen(viewModel: MainViewModel) {
     }
 
     fun onToggleVpn() {
-        if (!viewModel.globalMode && viewModel.bypassedSites.isEmpty()) {
+        if (viewModel.bypassedSites.isEmpty()) {
             showNoSitesWarning = true
             return
         }
@@ -544,7 +543,6 @@ fun MainScreen(viewModel: MainViewModel) {
                             onToggleVpn = { onToggleVpn() },
                             proxyHost = viewModel.proxyHost,
                             proxyPort = viewModel.proxyPort,
-                            globalMode = viewModel.globalMode,
                             committedStats = viewModel.committedStats,
                             bypassedSitesCount = viewModel.sitesToTestCount,
                             onStrategySelected = viewModel::applyStrategy,
@@ -569,14 +567,13 @@ fun MainScreen(viewModel: MainViewModel) {
                                 onPresetToggle = viewModel::togglePreset,
                                 dnsServer = viewModel.dnsServer,
                                 onDnsChange = viewModel::updateDnsServer,
+                                dnsPings = viewModel.dnsPings,
                                 enableQuic = viewModel.enableQuic,
                                 onEnableQuicChange = viewModel::updateEnableQuic,
                                 customArgs = viewModel.customArgs,
                                 onCustomArgsChange = viewModel::updateCustomArgs,
                                 excludeSelf = viewModel.excludeSelf,
                                 onExcludeSelfChange = viewModel::updateExcludeSelf,
-                                globalMode = viewModel.globalMode,
-                                onGlobalModeChange = viewModel::updateGlobalMode,
                                 customHostList = viewModel.customHostList,
                                 onCustomHostListChange = viewModel::updateCustomHostList,
                                 isIgnoringBattery = viewModel.isIgnoringBattery,

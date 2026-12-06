@@ -60,8 +60,6 @@
     <string name="run_mode_proxy">Vekil Sunucu Modu (SOCKS5)</string>
     <string name="label_exclude_self">NoZapret\'i VPN\'den hariç tut</string>
     <string name="supporting_exclude_self">Yerel vekil döngülerini önler</string>
-    <string name="label_global_mode">Genel Mod</string>
-    <string name="supporting_global_mode">Desenkronizasyonu TÜM trafiğe uygula (liste yoksayılır)</string>
     <string name="label_proxy_host">Vekil Sunucu Adresi</string>
     <string name="label_proxy_port">Vekil Sunucu Portu</string>
     <string name="label_allowed_apps">VPN harici uygulamalar</string>

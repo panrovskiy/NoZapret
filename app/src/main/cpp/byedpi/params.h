@@ -162,6 +162,7 @@ struct params {
     bool block_quic;
     size_t bfsize;
     union sockaddr_u baddr;
+    bool custom_baddr;
     union sockaddr_u laddr;
     struct mphdr *mempool;
     

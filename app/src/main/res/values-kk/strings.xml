@@ -60,8 +60,6 @@
     <string name="run_mode_proxy">Прокси режимі (SOCKS5)</string>
     <string name="label_exclude_self">NoZapret-ті VPN-нен шығару</string>
     <string name="supporting_exclude_self">Прокси циклдерінің алдын алады</string>
-    <string name="label_global_mode">Глобалды режим</string>
-    <string name="supporting_global_mode">Десинхронизацияны БАРЛЫҚ трафикке қолдану (тізімді елемеу)</string>
     <string name="label_proxy_host">Прокси хосты</string>
     <string name="label_proxy_port">Прокси порты</string>
     <string name="label_allowed_apps">Қолданбаларды VPN-нен шығару</string>

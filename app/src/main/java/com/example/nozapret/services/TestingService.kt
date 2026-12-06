@@ -90,22 +90,20 @@ class TestingService : Service() {
     }
 
     private fun handleStartBatch(strategies: List<String>, customArgs: String, enableQuic: Boolean, dnsServer: String, sites: List<String>) {
-        if (isRunning && _statusFlow.value.isRunning) {
-            Log.d(TAG, "[TEST] Already testing, skipping batch start")
-            return
-        }
-
         val previousJob = currentTestJob
         currentTestJob = null
-        previousJob?.cancel()
-
-        isRunning = true
 
         val notification = createNotification(getString(R.string.testing_starting_hint))
         startForegroundServiceCompat(notification)
 
         var newJob: Job? = null
         newJob = serviceScope.launch {
+            if (previousJob != null && previousJob.isActive) {
+                previousJob.cancel()
+                previousJob.join()
+            }
+            isRunning = true
+
             try {
                 strategies.forEach { strategy ->
                     if (!isActive) return@forEach
@@ -129,8 +127,9 @@ class TestingService : Service() {
                     )
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "Error during batch test", e)
+                if (e !is CancellationException) {
+                    Log.e(TAG, "Error during batch test", e)
+                }
             } finally {
                 withContext(NonCancellable) {
                     if (currentTestJob === newJob) {
@@ -156,16 +155,19 @@ class TestingService : Service() {
 
         val previousJob = currentTestJob
         currentTestJob = null
-        previousJob?.cancel()
-
-        isRunning = true
-        _statusFlow.value = TestStatus(strategyName = strategy, total = sites.size, isRunning = true)
 
         val notification = createNotification(getString(R.string.testing_starting_hint))
         startForegroundServiceCompat(notification)
 
         var newJob: Job? = null
         newJob = serviceScope.launch {
+            if (previousJob != null && previousJob.isActive) {
+                previousJob.cancel()
+                previousJob.join()
+            }
+            isRunning = true
+            _statusFlow.value = TestStatus(strategyName = strategy, total = sites.size, isRunning = true)
+
             try {
                 strategyTester.testStrategy(
                     strategy, sites, customArgs, enableQuic, dnsServer,
@@ -183,8 +185,9 @@ class TestingService : Service() {
                     }
                 )
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "Error during test task", e)
+                if (e !is CancellationException) {
+                    Log.e(TAG, "Error during test task", e)
+                }
             } finally {
                 withContext(NonCancellable) {
                     if (currentTestJob === newJob) {
@@ -221,11 +224,19 @@ class TestingService : Service() {
         Log.d(TAG, "[CLEANUP] Stop test requested")
         val jobToCancel = currentTestJob
         currentTestJob = null
-        jobToCancel?.cancel()
         isRunning = false
         _statusFlow.value = _statusFlow.value.copy(isRunning = false)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+
+        serviceScope.launch {
+            withContext(NonCancellable) {
+                if (jobToCancel != null && jobToCancel.isActive) {
+                    jobToCancel.cancel()
+                    jobToCancel.join()
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
     }
 
     private fun createNotificationChannel() {

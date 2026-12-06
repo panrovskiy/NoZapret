@@ -14,6 +14,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 
 import androidx.compose.foundation.shape.CircleShape
@@ -74,14 +75,13 @@ fun SettingsTab(
     onPresetToggle: (String, Boolean) -> Unit,
     dnsServer: String,
     onDnsChange: (String) -> Unit,
+    dnsPings: Map<String, Long?> = emptyMap(),
     enableQuic: Boolean = true,
     onEnableQuicChange: (Boolean) -> Unit = {},
     customArgs: String,
     onCustomArgsChange: (String) -> Unit,
     excludeSelf: Boolean,
     onExcludeSelfChange: (Boolean) -> Unit,
-    globalMode: Boolean,
-    onGlobalModeChange: (Boolean) -> Unit,
     customHostList: String,
     onCustomHostListChange: (String) -> Unit,
     isIgnoringBattery: Boolean,
@@ -594,12 +594,6 @@ fun SettingsTab(
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {
                                     ListItem(
-                                        headlineContent = { Text(stringResource(R.string.label_global_mode)) },
-                                        trailingContent = { Switch(checked = globalMode, onCheckedChange = onGlobalModeChange) },
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onGlobalModeChange(!globalMode) }
-                                    )
-                                    ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_exclude_self)) },
                                         trailingContent = { Switch(checked = excludeSelf, onCheckedChange = onExcludeSelfChange) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -612,13 +606,32 @@ fun SettingsTab(
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onEnableQuicChange(!enableQuic) }
                                     )
-                                    OutlinedTextField(
-                                        value = dnsServer,
-                                        onValueChange = onDnsChange,
-                                        label = { Text(stringResource(R.string.label_dns_server)) },
-                                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                        shape = MaterialTheme.shapes.medium
+                                    var showDnsDialog by remember { mutableStateOf(false) }
+                                    val matchedPreset = Config.PRESET_DNS_SERVERS.find { it.address == dnsServer.trim() }
+                                    val currentDnsPing = dnsPings[dnsServer.trim()]
+
+                                    ListItem(
+                                        headlineContent = { Text(stringResource(R.string.label_dns_server)) },
+                                        supportingContent = {
+                                            val displayTitle = matchedPreset?.let { "${it.name} (${it.address})" } ?: dnsServer
+                                            val pingText = currentDnsPing?.let { " • ${it} ms" } ?: ""
+                                            Text("$displayTitle$pingText")
+                                        },
+                                        trailingContent = {
+                                            Icon(Icons.Rounded.Edit, null)
+                                        },
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        modifier = Modifier.bouncingClickable { showDnsDialog = true }
                                     )
+
+                                    if (showDnsDialog) {
+                                        DnsSelectorDialog(
+                                            currentDns = dnsServer,
+                                            dnsPings = dnsPings,
+                                            onSelectDns = onDnsChange,
+                                            onDismiss = { showDnsDialog = false }
+                                        )
+                                    }
                                     
                                     if (runMode == "Proxy") {
                                         Row(modifier = Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1153,7 +1166,8 @@ fun SettingsTab(
                 } else {
                     // Tests Tab
                     var sortMode by remember { mutableStateOf(StrategySortMode.DEFAULT) }
-                    var filterPreset by remember { mutableStateOf("All") }
+                    var filterCategory by remember { mutableStateOf("All") }
+                    var filterSitePreset by remember { mutableStateOf("All") }
                     var showSortMenu by remember { mutableStateOf(false) }
 
                     val currentTestingList = currentlyTesting.toList()
@@ -1172,8 +1186,48 @@ fun SettingsTab(
                     }
                     val totalStratsData = builtInStrats + customStratsData
 
+                    val targetPresetDomains = remember(filterSitePreset) {
+                        if (filterSitePreset == "All") null else getPresetDomains(filterSitePreset).filter { it.isNotBlank() && !it.contains("/") }
+                    }
+
+                    fun getStrategySiteStats(strategyName: String): Triple<Int, Int, Int> {
+                        val domainResults = currentResults[strategyName] ?: emptyMap()
+                        if (targetPresetDomains == null) {
+                            val overall = currentStats[strategyName] ?: currentCommitted[strategyName]
+                            if (overall != null && overall.third > 0) return overall
+                            val success = domainResults.values.count { it.success }
+                            val tested = domainResults.size
+                            val total = bypassedSitesCount
+                            return Triple(success, tested, total)
+                        } else {
+                            var success = 0
+                            var tested = 0
+                            targetPresetDomains.forEach { domain ->
+                                val res = domainResults[domain]
+                                if (res != null) {
+                                    tested++
+                                    if (res.success) success++
+                                }
+                            }
+                            val total = targetPresetDomains.size
+                            return Triple(success, tested, total)
+                        }
+                    }
+
+                    fun getStrategySiteAvgPing(strategyName: String): Double? {
+                        val domainResults = currentResults[strategyName] ?: return null
+                        val domainsToLook = targetPresetDomains ?: domainResults.keys.toList()
+                        val pings = domainsToLook.mapNotNull { domain ->
+                            val res = domainResults[domain]
+                            if (res?.success == true && res.ping != null && res.ping > 0) res.ping else null
+                        }
+                        if (pings.isEmpty()) return null
+                        val avg = pings.average()
+                        return if (avg.isNaN() || avg <= 0) null else avg
+                    }
+
                     val allStrats = totalStratsData.filter { strat ->
-                        filterPreset == "All" || strat.category == filterPreset
+                        filterCategory == "All" || strat.category == filterCategory
                     }.sortedWith { a, b ->
                         val aName = a.name
                         val bName = b.name
@@ -1185,22 +1239,11 @@ fun SettingsTab(
                             return@sortedWith if (aTesting) -1 else 1
                         }
                         
-                        val aStat = currentStats[aName] ?: currentCommitted[aName] ?: Triple(0, 0, 0)
-                        val bStat = currentStats[bName] ?: currentCommitted[bName] ?: Triple(0, 0, 0)
+                        val aStat = getStrategySiteStats(aName)
+                        val bStat = getStrategySiteStats(bName)
 
-                        val aRes = currentResults[aName]
-                        val bRes = currentResults[bName]
-
-                        fun calcAvgPing(resMap: Map<String, MainViewModel.TlsTestResult>?): Double? {
-                            if (resMap == null || resMap.isEmpty()) return null
-                            val pings = resMap.values.filter { it.success && it.ping != null && it.ping > 0 }.mapNotNull { it.ping }
-                            if (pings.isEmpty()) return null
-                            val avg = pings.average()
-                            return if (avg.isNaN() || avg <= 0) null else avg
-                        }
-
-                        val aAvgPing = calcAvgPing(aRes)
-                        val bAvgPing = calcAvgPing(bRes)
+                        val aAvgPing = getStrategySiteAvgPing(aName)
+                        val bAvgPing = getStrategySiteAvgPing(bName)
 
                         when (sortMode) {
                             StrategySortMode.PRESET -> {
@@ -1236,7 +1279,7 @@ fun SettingsTab(
                             StrategySortMode.DEFAULT -> {}
                         }
 
-                        // Fallback/Secondary sort
+                        // Default primary sorting: Highest success for selected site preset FIRST!
                         if (aStat.first != bStat.first) {
                             return@sortedWith bStat.first.compareTo(aStat.first)
                         }
@@ -1244,81 +1287,127 @@ fun SettingsTab(
                             return@sortedWith bStat.second.compareTo(aStat.second)
                         }
 
+                        if (aAvgPing != null && bAvgPing != null) {
+                            val comp = aAvgPing.compareTo(bAvgPing)
+                            if (comp != 0) return@sortedWith comp
+                        } else if (aAvgPing != null) {
+                            return@sortedWith -1
+                        } else if (bAvgPing != null) {
+                            return@sortedWith 1
+                        }
+
                         aName.compareTo(bName)
                     }
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(bottom = 120.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         item {
                             FadeEntrance(index = 0) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp), 
-                                    horizontalArrangement = Arrangement.SpaceBetween, 
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column {
-                                        Text(stringResource(R.string.title_verification), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                        Text(stringResource(R.string.testing_sites_count, bypassedSitesCount), style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box {
-                                            IconButton(onClick = { showSortMenu = true }) {
-                                                Icon(Icons.Rounded.Sort, null)
-                                            }
-                                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                                Text(
-                                                    stringResource(R.string.label_sort_by), 
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.sort_preset)) },
-                                                    onClick = { sortMode = StrategySortMode.PRESET; showSortMenu = false },
-                                                    trailingIcon = { if (sortMode == StrategySortMode.PRESET) Icon(Icons.Rounded.Check, null) }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.sort_ping) + " (" + stringResource(R.string.sort_asc) + ")") },
-                                                    onClick = { sortMode = StrategySortMode.PING_ASC; showSortMenu = false },
-                                                    trailingIcon = { if (sortMode == StrategySortMode.PING_ASC) Icon(Icons.Rounded.Check, null) }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.sort_ping) + " (" + stringResource(R.string.sort_desc) + ")") },
-                                                    onClick = { sortMode = StrategySortMode.PING_DESC; showSortMenu = false },
-                                                    trailingIcon = { if (sortMode == StrategySortMode.PING_DESC) Icon(Icons.Rounded.Check, null) }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.sort_success) + " (" + stringResource(R.string.sort_asc) + ")") },
-                                                    onClick = { sortMode = StrategySortMode.SUCCESS_ASC; showSortMenu = false },
-                                                    trailingIcon = { if (sortMode == StrategySortMode.SUCCESS_ASC) Icon(Icons.Rounded.Check, null) }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(R.string.sort_success) + " (" + stringResource(R.string.sort_desc) + ")") },
-                                                    onClick = { sortMode = StrategySortMode.SUCCESS_DESC; showSortMenu = false },
-                                                    trailingIcon = { if (sortMode == StrategySortMode.SUCCESS_DESC) Icon(Icons.Rounded.Check, null) }
-                                                )
-                                                HorizontalDivider()
-                                                Text(
-                                                    stringResource(R.string.label_filter_sort), 
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                val categories = listOf("All") + totalStratsData.map { it.category }.distinct()
-                                                categories.forEach { cat ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(cat) },
-                                                        onClick = { filterPreset = cat; showSortMenu = false },
-                                                        trailingIcon = { if (filterPreset == cat) Icon(Icons.Rounded.Check, null) }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(), 
+                                        horizontalArrangement = Arrangement.SpaceBetween, 
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(stringResource(R.string.title_verification), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                if (filterSitePreset == "All") 
+                                                    stringResource(R.string.testing_sites_count, bypassedSitesCount)
+                                                else 
+                                                    "${getLocalizedPresetName(filterSitePreset)} (${stringResource(R.string.custom_sites_count, getPresetDomains(filterSitePreset).size)})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box {
+                                                IconButton(onClick = { showSortMenu = true }) {
+                                                    Icon(Icons.Rounded.Sort, null)
+                                                }
+                                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                                    Text(
+                                                        stringResource(R.string.label_sort_by), 
+                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
                                                     )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.sort_preset)) },
+                                                        onClick = { sortMode = StrategySortMode.PRESET; showSortMenu = false },
+                                                        trailingIcon = { if (sortMode == StrategySortMode.PRESET) Icon(Icons.Rounded.Check, null) }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.sort_ping) + " (" + stringResource(R.string.sort_asc) + ")") },
+                                                        onClick = { sortMode = StrategySortMode.PING_ASC; showSortMenu = false },
+                                                        trailingIcon = { if (sortMode == StrategySortMode.PING_ASC) Icon(Icons.Rounded.Check, null) }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.sort_ping) + " (" + stringResource(R.string.sort_desc) + ")") },
+                                                        onClick = { sortMode = StrategySortMode.PING_DESC; showSortMenu = false },
+                                                        trailingIcon = { if (sortMode == StrategySortMode.PING_DESC) Icon(Icons.Rounded.Check, null) }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.sort_success) + " (" + stringResource(R.string.sort_asc) + ")") },
+                                                        onClick = { sortMode = StrategySortMode.SUCCESS_ASC; showSortMenu = false },
+                                                        trailingIcon = { if (sortMode == StrategySortMode.SUCCESS_ASC) Icon(Icons.Rounded.Check, null) }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.sort_success) + " (" + stringResource(R.string.sort_desc) + ")") },
+                                                        onClick = { sortMode = StrategySortMode.SUCCESS_DESC; showSortMenu = false },
+                                                        trailingIcon = { if (sortMode == StrategySortMode.SUCCESS_DESC) Icon(Icons.Rounded.Check, null) }
+                                                    )
+                                                    HorizontalDivider()
+                                                    Text(
+                                                        stringResource(R.string.label_filter_sort), 
+                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    val categories = listOf("All") + totalStratsData.map { it.category }.distinct()
+                                                    categories.forEach { cat ->
+                                                        DropdownMenuItem(
+                                                            text = { Text(cat) },
+                                                            onClick = { filterCategory = cat; showSortMenu = false },
+                                                            trailingIcon = { if (filterCategory == cat) Icon(Icons.Rounded.Check, null) }
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            IconButton(onClick = onTestAll) { Icon(if (currentlyTesting.isNotEmpty()) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null) }
+                                            IconButton(onClick = onResetTests) { Icon(Icons.Rounded.Refresh, null) }
                                         }
-                                        IconButton(onClick = onTestAll) { Icon(if (currentlyTesting.isNotEmpty()) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null) }
-                                        IconButton(onClick = onResetTests) { Icon(Icons.Rounded.Refresh, null) }
+                                    }
+
+                                    // Site Preset Filter Chips Bar
+                                    val siteFilterOptions = remember {
+                                        listOf("All") + Config.PRESETS.map { it.first }
+                                    }
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(siteFilterOptions) { preset ->
+                                            val isSelected = filterSitePreset == preset
+                                            val labelText = if (preset == "All") stringResource(R.string.filter_all_sites) else getLocalizedPresetName(preset)
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { filterSitePreset = preset },
+                                                label = { Text(labelText, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                                                leadingIcon = if (preset != "All") {
+                                                    { Icon(getPresetIcon(preset), null, modifier = Modifier.size(16.dp)) }
+                                                } else null,
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1327,7 +1416,9 @@ fun SettingsTab(
                         items(items = allStrats, key = { it.name }) { strat ->
                             val name = strat.name
                             val isTesting = currentlyTesting.contains(name)
-                            val stat = stats[name] ?: committedStats[name] ?: Triple(0, 0, bypassedSitesCount)
+                            val stat = getStrategySiteStats(name)
+                            val avgPingDouble = getStrategySiteAvgPing(name)
+                            val avgPing = avgPingDouble?.toInt()
                             
                             Card(
                                 modifier = Modifier
@@ -1355,7 +1446,7 @@ fun SettingsTab(
                                     supportingContent = {
                                         Column {
                                             LinearProgressIndicator(
-                                                progress = { if (stat.third > 0) stat.second.toFloat() / stat.third else 0f },
+                                                progress = { if (stat.third > 0) stat.first.toFloat() / stat.third else 0f },
                                                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
                                             )
                                             Spacer(Modifier.height(4.dp))
@@ -1366,10 +1457,7 @@ fun SettingsTab(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 
-                                                val results = testResults[name]
-                                                val pings = results?.values?.filter { it.success && it.ping != null && it.ping > 0 }?.mapNotNull { it.ping } ?: emptyList()
-                                                if (pings.isNotEmpty()) {
-                                                    val avgPing = pings.average().toInt()
+                                                if (avgPing != null) {
                                                     Text(
                                                         stringResource(R.string.tester_latency, avgPing),
                                                         style = MaterialTheme.typography.labelSmall,
@@ -1398,4 +1486,152 @@ fun SettingsTab(
             }
         }
     }
+}
+
+@Composable
+fun DnsSelectorDialog(
+    currentDns: String,
+    dnsPings: Map<String, Long?>,
+    onSelectDns: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val presets = Config.PRESET_DNS_SERVERS
+    var isCustom by remember { mutableStateOf(!presets.any { it.address == currentDns.trim() }) }
+    var customInput by remember { mutableStateOf(currentDns) }
+    var selectedPresetAddress by remember { mutableStateOf(if (isCustom) "" else currentDns.trim()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.label_dns_server), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                presets.forEach { preset ->
+                    val isSelected = !isCustom && selectedPresetAddress == preset.address
+                    val ping = dnsPings[preset.address]
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bouncingClickable {
+                                isCustom = false
+                                selectedPresetAddress = preset.address
+                            },
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = {
+                                        isCustom = false
+                                        selectedPresetAddress = preset.address
+                                    }
+                                )
+                                Column {
+                                    Text(
+                                        text = preset.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = preset.address,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (ping != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceContainerHighest
+                            ) {
+                                Text(
+                                    text = if (ping != null) "${ping} ms" else "N/A",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (ping != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Custom DNS option
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncingClickable { isCustom = true },
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isCustom) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            RadioButton(
+                                selected = isCustom,
+                                onClick = { isCustom = true }
+                            )
+                            Text(
+                                text = "Custom (Enter or Paste)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (isCustom) {
+                            OutlinedTextField(
+                                value = customInput,
+                                onValueChange = { customInput = it },
+                                label = { Text("IP, DoH, DoT, or DoQ address") },
+                                placeholder = { Text("e.g. 1.1.1.1 or https://...") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                shape = MaterialTheme.shapes.medium
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val finalDns = if (isCustom) customInput.trim() else selectedPresetAddress
+                    if (finalDns.isNotEmpty()) {
+                        onSelectDns(finalDns)
+                    }
+                    onDismiss()
+                }
+            ) {
+                Text(stringResource(R.string.btn_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.btn_cancel))
+            }
+        }
+    )
 }

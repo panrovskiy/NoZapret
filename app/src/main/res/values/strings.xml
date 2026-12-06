@@ -60,8 +60,6 @@
     <string name="run_mode_proxy">Proxy Mode (SOCKS5)</string>
     <string name="label_exclude_self">Exclude NoZapret from VPN</string>
     <string name="supporting_exclude_self">Prevents local proxy loops</string>
-    <string name="label_global_mode">Global Mode</string>
-    <string name="supporting_global_mode">Apply desync to ALL traffic (ignore host list)</string>
     <string name="label_proxy_host">Proxy Host</string>
     <string name="label_proxy_port">Proxy Port</string>
     <string name="label_allowed_apps">Excluded apps from VPN</string>

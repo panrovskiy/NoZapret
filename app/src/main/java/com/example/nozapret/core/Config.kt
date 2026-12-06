@@ -11,6 +11,25 @@ object Config {
         "Aggressive" to arrayOf("--drop-sack", "--mod-http", "h,d"),
     )
 
+    data class DnsPreset(
+        val name: String,
+        val address: String,
+        val provider: String
+    )
+
+    val PRESET_DNS_SERVERS = listOf(
+        DnsPreset("Cloudflare Primary", "1.1.1.1", "Cloudflare"),
+        DnsPreset("Cloudflare Secondary", "1.0.0.1", "Cloudflare"),
+        DnsPreset("Google Primary", "8.8.8.8", "Google"),
+        DnsPreset("Google Secondary", "8.8.4.4", "Google"),
+        DnsPreset("Quad9 Primary", "9.9.9.9", "Quad9"),
+        DnsPreset("Quad9 Secondary", "149.112.112.112", "Quad9"),
+        DnsPreset("AdGuard Primary", "94.140.14.14", "AdGuard"),
+        DnsPreset("Comss DoH", "https://dns.comss.one/dns-query", "Comss"),
+        DnsPreset("Comss Primary", "195.201.201.32", "Comss"),
+        DnsPreset("OpenDNS Primary", "208.67.222.222", "OpenDNS")
+    )
+
     data class Strategy(
         val id: String,
         val name: String,
@@ -35,8 +54,10 @@ object Config {
     val STRATEGIES_DATA = listOf(
         Strategy("auto", "Auto (Recommended)", "Adaptive multi-stage bypass (Split, Disorder, TLS Fragment, Fake SNI).", "General"),
         Strategy("modern_ultra", "Modern Ultra", "Aggressive combination of TLS fragmentation and multi-stage desync.", "Modern"),
-        Strategy("youtube_google", "YouTube/Google Fix", "Ultimate Bypass: TCP Split + TLS Fragment + QUIC Block.", "YouTube"),
-        Strategy("discord_udp", "Discord/UDP Fix", "Advanced UDP/QUIC desync with multi-packet fake sequences.", "Discord"),
+        Strategy("youtube_ws", "YouTube WS", "Advanced WS multi-stage split desync strategy for YouTube.", "YouTube"),
+        Strategy("youtube_ws_alt", "YouTube WS (ALT)", "Alternative WS multi-stage split desync strategy for YouTube.", "YouTube"),
+        Strategy("youtube_ws_alt2", "YouTube WS (ALT 2)", "Alternative 2 WS multi-stage split desync strategy for YouTube.", "YouTube"),
+        Strategy("youtube_ws_alt3", "YouTube WS (ALT 3)", "Alternative 3 WS multi-stage split desync strategy for YouTube.", "YouTube"),
         Strategy("youtube_light", "YouTube Light (Battery)", "Very light strategy that drains the battery less.", "YouTube"),
         Strategy("youtube_tls_split", "YouTube TLS Split", "Strategy using TLS record splitting and multi-stage disorder.", "YouTube"),
         Strategy("ru_discord_alt", "RU Discord (Alt)", "Alternative Discord bypass using fake SNI and auto-modes.", "Discord"),
@@ -44,14 +65,12 @@ object Config {
         Strategy("simple_split", "Simple Split", "Basic TCP splitting at 2nd byte.", "Simple"),
         Strategy("simple_fake", "Simple Fake", "Basic fake packet with default TTL.", "Simple"),
         Strategy("torrent_p2p", "Torrent/P2P Fix", "Optimized for P2P: UDP fakes and aggressive TCP splitting.", "Other"),
-        Strategy("ru_discord_alt2", "RU Discord (Alt 2)", "Advanced Discord strategy with randomized UDP fakes and OOB splitting.", "Discord"),
         Strategy("discord_intense", "Discord UDP (Intense)", "Aggressive Discord strategy with multiple fake packets and multi-stage disorder.", "Discord"),
         Strategy("discord_mobile", "Discord Mobile (Optimized)", "Lightweight Discord bypass optimized for mobile networks.", "Discord"),
         Strategy("discord_tls_split", "Discord TLS Split", "Advanced Discord strategy combining TLS record splitting, disorder desync, and WebRTC UDP desync.", "Discord"),
         Strategy("discord_light", "Discord Light", "Lightweight Discord bypass using TLS record splitting and low-overhead UDP desync for mobile networks.", "Discord"),
         Strategy("fake_discord_intense", "Simple Fake Discord Intense", "Simple fake variant of the Intense Discord strategy.", "Simple Fake"),
         Strategy("fake_discord_mobile", "Simple Fake Discord Mobile", "Simple fake variant of the Mobile Discord strategy.", "Simple Fake"),
-        Strategy("modern_youtube_extreme", "Modern YouTube (Extreme)", "Aggressive YouTube bypass using multiple desync techniques.", "YouTube"),
         Strategy("universal_web_safe", "Universal Web (Safe)", "Safe general bypass strategy for standard web browsing.", "General"),
         Strategy("custom", "Custom", "Use arguments from General settings.", "Custom"),
         Strategy("s1", "Strategy 1", "Legacy strategy 1 from byedpi presets.", "Legacy"),
@@ -74,7 +93,12 @@ object Config {
         val fakeSniStrategies = setOf(
             "Auto (Recommended)",
             "Modern Ultra",
-            "YouTube/Google Fix",
+            "YouTube WS",
+            "YouTube WS (ALT)",
+            "YouTube WS (ALT 2)",
+            "YouTube WS (ALT 3)",
+            "YouTube TLS Split",
+            "RU Universal (Powerful)",
             "RU Discord (Alt)",
             "Simple Fake",
             "Simple Fake Discord Intense",
@@ -90,8 +114,7 @@ object Config {
     fun resolveFakeSni(
         strategyName: String,
         strategyFakeSniMap: Map<String, String>,
-        fakeSniPool: List<String>,
-        globalMode: Boolean
+        fakeSniPool: List<String>
     ): String? {
         if (!supportsFakeSni(strategyName)) {
             return null
@@ -100,7 +123,7 @@ object Config {
         if (mappedValue != null) {
             return mappedValue.trim().ifEmpty { null }
         }
-        if (globalMode && fakeSniPool.isNotEmpty()) {
+        if (fakeSniPool.isNotEmpty()) {
             return fakeSniPool.firstOrNull()?.trim()?.ifEmpty { null }
         }
         val defaultArgs = getStrategyArgs(strategyName)
@@ -123,140 +146,90 @@ object Config {
 
         val baseArgs = when (name) {
             "Auto (Recommended)" -> arrayOf(
+                "--fake", "1",
+                "--fake-sni", "google.com",
+                "--ttl", "3",
                 "--tlsrec", "1+s",
                 "--disorder", "1",
                 "--split", "2",
-                "--fake-sni", "google.com",
-                "--fake-tls-mod", "orig",
                 "--mod-http", "h,d",
                 "--udp-fake", "3",
-                "--wait-send",
-                "--auto", "t,r,s,c",
-                "--drop-sack",
                 "--block-quic"
             )
             "Modern Ultra" -> arrayOf(
+                "--fake", "1",
+                "--fake-sni", "google.com",
+                "--ttl", "3",
                 "--tlsrec", "1+s",
                 "--disorder", "1",
                 "--split", "2",
-                "--fake-sni", "google.com",
-                "--fake-tls-mod", "orig",
                 "--udp-fake", "5",
-                "--drop-sack",
-                "--auto", "t,r,s,c",
                 "--block-quic"
             )
-            "YouTube/Google Fix" -> arrayOf(
-                "--tlsrec", "1+s",
-                "--disorder", "1",
-                "--split", "2",
-                "--fake-sni", "google.com",
-                "--fake-tls-mod", "orig",
-                "--mod-http", "h,d",
-                "--udp-fake", "10",
-                "--drop-sack",
-                "--wait-send",
-                "--auto", "t,r,s,c",
-                "--block-quic"
-            )
-            "Discord/UDP Fix" -> arrayOf(
-                "--disorder", "1",
-                "--split", "1",
-                "--udp-fake", "3",
-                "--wait-send",
-                "--drop-sack"
-            )
+            "YouTube WS" -> parseCustomArgs("-o1 -d1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s -a1 -Ar -s1+s -s7+s -s16+s -a1 --block-quic")
+            "YouTube WS (ALT)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --block-quic")
+            "YouTube WS (ALT 2)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s3+s -s5+s -s8+s -s12+s -s18+s -s26+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --block-quic")
+            "YouTube WS (ALT 3)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s3+s -s8+s -s16+s -a1 --block-quic")
             "YouTube Light (Battery)" -> arrayOf(
                 "--tlsrec", "1+s",
                 "--split", "1",
-                "--auto", "t,r,s,c",
                 "--block-quic"
             )
-            "YouTube TLS Split" -> parseCustomArgs("--tlsrec 1+s --split 1 --wait-send --auto t,r,s,c --block-quic")
+            "YouTube TLS Split" -> parseCustomArgs("--fake 1 --fake-sni yandex.ru --ttl 3 --tlsrec 1+s --split 1 --block-quic")
             "RU Discord (Alt)" -> arrayOf(
+                "--fake", "1",
+                "--fake-sni", "google.com",
+                "--ttl", "3",
                 "--disorder", "1",
                 "--split", "1",
-                "--fake-sni", "google.com",
-                "--wait-send",
-                "--udp-fake", "5",
-                "--drop-sack"
+                "--udp-fake", "5"
             )
             "RU Universal (Powerful)" -> arrayOf(
+                "--fake", "1",
+                "--fake-sni", "yandex.ru",
+                "--ttl", "3",
                 "--tlsrec", "1+s",
                 "--disorder", "1",
                 "--split", "1",
-                "--wait-send",
                 "--udp-fake", "5",
-                "--auto", "t,r,s,c",
-                "--drop-sack",
                 "--block-quic"
             )
-            "Simple Split" -> arrayOf("--split", "2", "--wait-send")
-            "Simple Fake" -> arrayOf("--tlsrec", "1+s", "--fake-sni", "yandex.ru")
-            "Torrent/P2P Fix" -> arrayOf("--split", "1", "--udp-fake", "10", "--wait-send", "--drop-sack")
-            "RU Discord (Alt 2)" -> arrayOf(
-                "--disorder", "1",
-                "--oob", "1",
-                "--split", "2",
-                "--fake-sni", "max.ru",
-                "--udp-fake", "15",
-                "--wait-send",
-                "--drop-sack"
-            )
+            "Simple Split" -> arrayOf("--split", "2")
+            "Simple Fake" -> arrayOf("--fake", "1", "--fake-sni", "yandex.ru", "--ttl", "3", "--tlsrec", "1+s")
+            "Torrent/P2P Fix" -> arrayOf("--split", "1", "--udp-fake", "10")
             "Discord UDP (Intense)" -> arrayOf(
                 "--disorder", "1",
                 "--oob", "1",
-                "--udp-fake", "40",
-                "--wait-send",
-                "--await-int", "10",
-                "--drop-sack"
+                "--udp-fake", "20"
             )
             "Discord Mobile (Optimized)" -> arrayOf(
                 "--split", "1",
-                "--udp-fake", "2",
-                "--wait-send",
-                "--auto", "s"
+                "--udp-fake", "2"
             )
             "Discord TLS Split" -> arrayOf(
                 "--tlsrec", "1+s",
                 "--disorder", "1",
                 "--split", "1",
-                "--udp-fake", "5",
-                "--wait-send",
-                "--auto", "t,r,s,c"
+                "--udp-fake", "5"
             )
             "Discord Light" -> arrayOf(
                 "--tlsrec", "1+s",
                 "--split", "1",
-                "--udp-fake", "2",
-                "--auto", "s"
+                "--udp-fake", "2"
             )
-            "Simple Fake Discord Intense" -> arrayOf("--tlsrec", "1+s", "--fake-sni", "yandex.ru", "--udp-fake", "10")
-            "Simple Fake Discord Mobile" -> arrayOf("--tlsrec", "1+s", "--fake-sni", "yandex.ru")
-            "Modern YouTube (Extreme)" -> arrayOf(
-                "--tlsrec", "1+s",
-                "--disorder", "1",
-                "--split", "1",
-                "--oob", "1",
-                "--mod-http", "h,d",
-                "--udp-fake", "30",
-                "--wait-send",
-                "--await-int", "20",
-                "--drop-sack",
-                "--auto", "t,r,s,c",
-                "--block-quic"
-            )
-            "Universal Web (Safe)" -> arrayOf("--split", "1", "--tlsrec", "1+s", "--wait-send")
+            "Simple Fake Discord Intense" -> arrayOf("--fake", "1", "--fake-sni", "yandex.ru", "--ttl", "3", "--tlsrec", "1+s", "--udp-fake", "10")
+            "Simple Fake Discord Mobile" -> arrayOf("--fake", "1", "--fake-sni", "yandex.ru", "--ttl", "3", "--tlsrec", "1+s")
+            "Universal Web (Safe)" -> arrayOf("--split", "1", "--tlsrec", "1+s")
             "Custom" -> parseCustomArgs(effectiveCustomArgs)
-            "Strategy 1" -> parseCustomArgs("--tlsrec 1+s --disorder 1 --split 2 --wait-send --auto t,s")
-            "Strategy 2" -> parseCustomArgs("--tlsrec 1+s --split 2 --oob 1 --wait-send --auto t,r")
-            "Strategy 3" -> parseCustomArgs("--disorder 1 --split 2 --wait-send --udp-fake 5")
-            "Strategy 4" -> parseCustomArgs("--tlsrec 1+s --wait-send --auto t")
-            "Strategy 5" -> parseCustomArgs("--split 2 --wait-send --drop-sack")
-            "Strategy 6" -> parseCustomArgs("--tlsrec 1+s --disorder 1 --split 1 --wait-send")
-            "Strategy 7" -> parseCustomArgs("--oob 1 --split 2 --wait-send")
-            "Strategy 8" -> parseCustomArgs("--tlsrec 1+s --split 2 --udp-fake 10 --wait-send")
-            "Strategy 9" -> parseCustomArgs("--tlsrec 1+s --disorder 1 --oob 1 --split 2 --wait-send --auto t,r,s,c")
+            "Strategy 1" -> parseCustomArgs("--tlsrec 1+s --disorder 1 --split 2")
+            "Strategy 2" -> parseCustomArgs("--tlsrec 1+s --split 2 --oob 1")
+            "Strategy 3" -> parseCustomArgs("--disorder 1 --split 2 --udp-fake 5")
+            "Strategy 4" -> parseCustomArgs("--tlsrec 1+s")
+            "Strategy 5" -> parseCustomArgs("--split 2")
+            "Strategy 6" -> parseCustomArgs("--tlsrec 1+s --disorder 1 --split 1")
+            "Strategy 7" -> parseCustomArgs("--oob 1 --split 2")
+            "Strategy 8" -> parseCustomArgs("--tlsrec 1+s --split 2 --udp-fake 10")
+            "Strategy 9" -> parseCustomArgs("--tlsrec 1+s --disorder 1 --oob 1 --split 2")
             else -> {
                 if (customStrat != null) {
                     parseCustomArgs(customStrat.userArgs)
@@ -470,8 +443,10 @@ object Config {
         "Discord" to listOf(
             "dis.gd", "discord.co", "discord.gg", "discord.app", "discord.com", "discord.dev", "discord.new",
             "discord.gift", "discord.gifts", "discord.media", "discord.store", "discord.design", "discordapp.com",
-            "discordcdn.com", "discordsez.com", "discordsays.com", "discordmerch.com", "discordpartygames.com",
-            "discordactivities.com", "stable.dl2.discordapp.net", "discord-attachments-uploads-prd.storage.googleapis.com"
+            "discordapp.net", "discordcdn.com", "discordsez.com", "discordsays.com", "discordmerch.com", "discordpartygames.com",
+            "discordactivities.com", "stable.dl2.discordapp.net", "cdn.discordapp.com", "media.discordapp.net",
+            "router.discord.gg", "gateway.discord.gg", "gateway.discordapp.com",
+            "discord-attachments-uploads-prd.storage.googleapis.com"
         ),
         "Torrent/Tools" to listOf(
             "rutracker.org", "nyaa.si", "rutor.org", "nnmclub.to", "speedtest.net", "ookla.com",
@@ -503,7 +478,8 @@ object Config {
         "YouTube" to listOf(
             "youtu.be", "youtube.com", "googlevideo.com", "ytimg.com", "ggpht.com",
             "googleapis.com", "googleusercontent.com", "youtubei.googleapis.com",
-            "yt3.ggpht.com", "yt4.ggpht.com", "i.ytimg.com", "i9.ytimg.com",
+            "yt3.ggpht.com", "yt4.ggpht.com", "i.ytimg.com", "i9.ytimg.com", "s.ytimg.com",
+            "gvt1.com", "gvt2.com", "gvt3.com", "youtube-nocookie.com", "widevine.com",
             "nhacmp3.com.vn", "video.google.com"
         ),
         "RU Services" to listOf(

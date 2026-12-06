@@ -43,7 +43,6 @@ fun HomeTab(
     onToggleVpn: () -> Unit,
     proxyHost: String,
     proxyPort: String,
-    globalMode: Boolean,
     committedStats: Map<String, Triple<Int, Int, Int>>,
     bypassedSitesCount: Int,
     onStrategySelected: (String) -> Unit,
@@ -108,9 +107,8 @@ fun HomeTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Active Config Card with sequential entrance
         AnimatedVisibility(
@@ -121,7 +119,6 @@ fun HomeTab(
             ConfigCard(
                 strategy = selectedStrategy,
                 stats = committedStats[selectedStrategy],
-                globalMode = globalMode,
                 presets = selectedPresets,
                 proxyHost = proxyHost,
                 proxyPort = proxyPort,
@@ -132,20 +129,26 @@ fun HomeTab(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        // Central Button Section
-        Box(
-            modifier = Modifier.wrapContentSize(),
-            contentAlignment = Alignment.Center
+        // Central Button Section with label directly under connect button
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             AnimatedVpnButton(
                 state = vpnButtonState,
                 onClick = onToggleVpn
             )
+            Text(
+                if (isEnabled) stringResource(R.string.home_hint_connected) else stringResource(R.string.home_hint_disconnected),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center
+            )
         }
 
-        Spacer(modifier = Modifier.weight(1.2f))
+        Spacer(modifier = Modifier.weight(1f))
 
-        // Status Details
+        // Status Details (Lowered to bottom)
         AnimatedVisibility(
             visible = true,
             enter = fadeIn(tween(MotionConstants.DurationLong, delayMillis = 200)) + 
@@ -158,14 +161,6 @@ fun HomeTab(
                 dnsServer = dnsServer
             )
         }
-
-        Text(
-            if (isEnabled) stringResource(R.string.home_hint_connected) else stringResource(R.string.home_hint_disconnected),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
     }
 }
 
@@ -173,7 +168,6 @@ fun HomeTab(
 fun ConfigCard(
     strategy: String,
     stats: Triple<Int, Int, Int>?,
-    globalMode: Boolean,
     presets: List<String>,
     proxyHost: String,
     proxyPort: String,
@@ -227,11 +221,7 @@ fun ConfigCard(
                 }
             }
 
-            if (globalMode) {
-                Badge(containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Text(stringResource(R.string.label_global_mode), modifier = Modifier.padding(4.dp))
-                }
-            } else if (presets.isNotEmpty()) {
+            if (presets.isNotEmpty()) {
                 val localizedPresets = mutableListOf<String>()
                 for (preset in presets) {
                     localizedPresets.add(getLocalizedPresetName(preset))

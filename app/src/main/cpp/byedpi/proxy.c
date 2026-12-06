@@ -104,7 +104,7 @@ static inline char addr_equ(
 }
 
 
-static inline int nb_socket(int domain, int type)
+static inline int nb_socket_local(int domain, int type)
 {
     #ifdef __linux__
     int fd = socket(domain, type | SOCK_NONBLOCK, 0);
@@ -115,8 +115,6 @@ static inline int nb_socket(int domain, int type)
         uniperror("socket");  
         return -1;
     }
-
-    android_protect_tunnel_socket(fd);
 
     #ifdef _WIN32
     unsigned long mode = 1;
@@ -137,22 +135,44 @@ static inline int nb_socket(int domain, int type)
     return fd;
 }
 
+static inline int nb_socket_remote(int domain, int type)
+{
+    int fd = nb_socket_local(domain, type);
+    if (fd >= 0) {
+        android_protect_tunnel_socket(fd);
+    }
+    return fd;
+}
+
+static inline int nb_socket(int domain, int type)
+{
+    return nb_socket_remote(domain, type);
+}
+
 
 static int resolve(const char *chost, int len, 
         union sockaddr_u *addr, int type) 
 {
-    struct addrinfo hints = {0}, *res = 0;
-    
-    hints.ai_socktype = type;
-    hints.ai_flags = 0; // Removed AI_ADDRCONFIG which can be problematic on Android
-    if (!params.resolve)
-        hints.ai_flags |= AI_NUMERICHOST;
-    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;
-    
     char host[len + 1];
     host[len] = 0;
     memcpy(host, chost, len);
-    
+
+    if (inet_pton(AF_INET, host, &addr->in.sin_addr) == 1) {
+        addr->in.sin_family = AF_INET;
+        return 0;
+    }
+    if (inet_pton(AF_INET6, host, &addr->in6.sin6_addr) == 1) {
+        addr->in6.sin6_family = AF_INET6;
+        return 0;
+    }
+
+    struct addrinfo hints = {0}, *res = 0;
+    hints.ai_socktype = type;
+    hints.ai_flags = 0;
+    if (!params.resolve)
+        hints.ai_flags |= AI_NUMERICHOST;
+    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;
+
     LOG(LOG_S, "resolve: %s\n", host);
     
     int err = getaddrinfo(host, 0, &hints, &res);
@@ -408,16 +428,18 @@ static int tls_get_addr(
     
 static int remote_sock(union sockaddr_u *dst, int type)
 {
-    if (params.baddr.sa.sa_family == AF_INET6) {
-        map_fix(dst, 6);
-    } else {
-        map_fix(dst, 0);
+    if (params.custom_baddr) {
+        if (params.baddr.sa.sa_family == AF_INET6) {
+            map_fix(dst, 6);
+        } else {
+            map_fix(dst, 0);
+        }
+        if (dst->sa.sa_family != params.baddr.sa.sa_family) {
+            LOG(LOG_E, "different addresses family\n");
+            return -1;
+        }
     }
-    if (dst->sa.sa_family != params.baddr.sa.sa_family) {
-        LOG(LOG_E, "different addresses family\n");
-        return -1;
-    }
-    int sfd = nb_socket(dst->sa.sa_family, type);
+    int sfd = nb_socket_remote(dst->sa.sa_family, type);
     if (sfd < 0) {
         uniperror("socket");  
         return -1;
@@ -428,18 +450,15 @@ static int remote_sock(union sockaddr_u *dst, int type)
     }
     if (dst->sa.sa_family == AF_INET6) {
         int no = 0;
-        if (setsockopt(sfd, IPPROTO_IPV6,
-                IPV6_V6ONLY, (char *)&no, sizeof(no))) {
-            uniperror("setsockopt IPV6_V6ONLY");
+        setsockopt(sfd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&no, sizeof(no));
+    }
+    if (params.custom_baddr) {
+        if (bind(sfd, (struct sockaddr *)&params.baddr,
+                SA_SIZE(&params.baddr)) < 0) {
+            uniperror("bind");
             close(sfd);
             return -1;
         }
-    }
-    if (bind(sfd, (struct sockaddr *)&params.baddr, 
-            SA_SIZE(&params.baddr)) < 0) {
-        uniperror("bind");  
-        close(sfd);
-        return -1;
     }
     return sfd;
 }
@@ -544,7 +563,7 @@ static int udp_associate(struct poolhd *pool,
     }
     addr.in.sin_port = 0;
     
-    int cfd = nb_socket(addr.sa.sa_family, SOCK_DGRAM);
+    int cfd = nb_socket_local(addr.sa.sa_family, SOCK_DGRAM);
     if (cfd < 0) {
         uniperror("socket");
         del_event(pool, pair);
@@ -856,24 +875,18 @@ int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
                 LOG(LOG_S, "drop UDP 443 (QUIC)\n");
                 continue;
             }
-            if (!pair->addr.in.sin_port) {
-                if (params.baddr.sa.sa_family == AF_INET6) {
-                    map_fix(&addr, 6);
-                }
-                if (params.baddr.sa.sa_family != addr.sa.sa_family) {
-                    return -1;
-                }
-                INIT_ADDR_STR((addr));
-                LOG(LOG_S, "udp addr: fd=%d, addr=%s:%d\n", 
-                    val->fd, ADDR_STR, ntohs(addr.in.sin_port));
-                    
-                if (connect(pair->fd, &addr.sa, (socklen_t)SA_SIZE(&addr)) < 0) {
-                    uniperror("connect");
-                    return -1;
-                }
-                pair->addr = addr;
+            if (params.custom_baddr && params.baddr.sa.sa_family == AF_INET6) {
+                map_fix(&addr, 6);
+            } else if (pair->addr.sa.sa_family == AF_INET6 && addr.sa.sa_family == AF_INET) {
+                map_fix(&addr, 6);
             }
-            ns = udp_hook(pair, data + offs, (size_t)(n - (ssize_t)offs), &pair->addr);
+            if (LOG_ENABLED) {
+                INIT_ADDR_STR((addr));
+                LOG(LOG_S, "udp forwarding: fd=%d, dst=%s:%d\n",
+                    pair->fd, ADDR_STR, ntohs(addr.in.sin_port));
+            }
+            pair->addr = addr;
+            ns = udp_hook(pair, data + offs, (size_t)(n - (ssize_t)offs), &addr);
         }
         else {
             map_fix(&addr, 0);
@@ -1113,7 +1126,7 @@ int start_event_loop(int srvfd)
 
 int listen_socket(const union sockaddr_u *srv)
 {
-    int srvfd = nb_socket(srv->sa.sa_family, SOCK_STREAM);
+    int srvfd = nb_socket_local(srv->sa.sa_family, SOCK_STREAM);
     if (srvfd < 0) {
         uniperror("socket");  
         return -1;  

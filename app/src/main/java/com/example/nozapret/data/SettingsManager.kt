@@ -25,7 +25,6 @@ class SettingsManager(private val application: Application, private val scope: C
     var proxyHost by mutableStateOf(Config.DEFAULT_PROXY_HOST)
     var proxyPort by mutableStateOf(Config.DEFAULT_PROXY_PORT)
     var excludeSelf by mutableStateOf(true)
-    var globalMode by mutableStateOf(false)
     var customHostList by mutableStateOf("")
     val selectedPresets = mutableStateListOf<String>()
     var themeMode by mutableStateOf("System")
@@ -53,7 +52,6 @@ class SettingsManager(private val application: Application, private val scope: C
             proxyHost = prefs[DataStoreManager.PROXY_HOST] ?: Config.DEFAULT_PROXY_HOST
             proxyPort = prefs[DataStoreManager.PROXY_PORT] ?: Config.DEFAULT_PROXY_PORT
             excludeSelf = prefs[DataStoreManager.EXCLUDE_SELF] ?: true
-            globalMode = prefs[DataStoreManager.GLOBAL_MODE] ?: false
             customHostList = prefs[DataStoreManager.CUSTOM_HOST_LIST] ?: ""
             themeMode = prefs[DataStoreManager.THEME_MODE] ?: "System"
             selectedLanguage = prefs[DataStoreManager.SELECTED_LANGUAGE] ?: "System"
@@ -196,11 +194,6 @@ class SettingsManager(private val application: Application, private val scope: C
     fun updateExcludeSelf(value: Boolean) {
         excludeSelf = value
         save(DataStoreManager.EXCLUDE_SELF, value)
-    }
-
-    fun updateGlobalMode(value: Boolean) {
-        globalMode = value
-        save(DataStoreManager.GLOBAL_MODE, value)
     }
 
     fun updateCustomHostList(value: String) {
@@ -377,7 +370,7 @@ class SettingsManager(private val application: Application, private val scope: C
         if (customStrat != null && customStrat.fakeSni != null) {
             return if (customStrat.fakeSni.isBlank()) null else customStrat.fakeSni
         }
-        return Config.resolveFakeSni(strategyName, strategyFakeSniMap, fakeSniPool, globalMode)
+        return Config.resolveFakeSni(strategyName, strategyFakeSniMap, fakeSniPool)
     }
 
     fun setFakeSniForStrategy(strategyName: String, rawFakeSni: String?): Result<Unit> {

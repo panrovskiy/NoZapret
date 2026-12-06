@@ -52,24 +52,7 @@ int setttl(int fd, int ttl)
 #ifdef __linux__
 static int drop_sack(int fd)
 {
-    struct sock_filter code[] = {
-        { 0x30, 0, 0, 0x0000000c },
-        { 0x74, 0, 0, 0x00000004 },
-        { 0x35, 0, 3, 0x0000000b },
-        { 0x30, 0, 0, 0x00000022 },
-        { 0x15, 0, 1, 0x00000005 },
-        { 0x6,  0, 0, 0x00000000 },
-        { 0x6,  0, 0, 0x00040000 },
-    };
-    struct sock_fprog bpf = {
-        .len = sizeof(code)/sizeof(*code),
-        .filter = code
-    };
-    if (setsockopt(fd, SOL_SOCKET, 
-            SO_ATTACH_FILTER, (char *)&bpf, sizeof(bpf)) == -1) {
-        uniperror("setsockopt SO_ATTACH_FILTER");
-        return -1;
-    }
+    (void)fd;
     return 0;
 }
 
@@ -214,10 +197,10 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
         return -1;
     }
     val->restore_ttl = 1;
-    if (opt->md5sig && set_md5sig(val->fd, 5)) {
-        return -1;
+    if (opt->md5sig) {
+        set_md5sig(val->fd, 5);
+        val->restore_md5 = 1;
     }
-    val->restore_md5 = opt->md5sig;
 
     ssize_t len = send(val->fd, p, (size_t)send_len, 0);
     if (len < 0) {
@@ -718,6 +701,7 @@ ssize_t desync_udp(int sfd, char *buffer,
         INIT_HEX_STR(buffer, (n > 16 ? 16 : n));
         LOG(LOG_S, "bytes: %s (%zd)\n", HEX_STR, n);
     }
+    socklen_t slen = (dst->sa_family == AF_INET6) ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
     if (dp->udp_fake_count != 0) {
         struct packet pkt;
         if (dp->fake_data.data) {
@@ -738,9 +722,9 @@ ssize_t desync_udp(int sfd, char *buffer,
             return -1;
         }
         for (int i = 0; i < dp->udp_fake_count; i++) {
-            ssize_t len = send(sfd, pkt.data, (size_t)pkt.size, 0);
+            ssize_t len = sendto(sfd, pkt.data, (size_t)pkt.size, 0, dst, slen);
             if (len < 0) {
-                uniperror("send");
+                uniperror("sendto");
                 return -1;
             }
         }
@@ -748,5 +732,5 @@ ssize_t desync_udp(int sfd, char *buffer,
             return -1;
         }
     }
-    return send(sfd, buffer, (size_t)n, 0);
+    return sendto(sfd, buffer, (size_t)n, 0, dst, slen);
 }

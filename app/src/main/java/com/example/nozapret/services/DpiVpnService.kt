@@ -52,7 +52,6 @@ class DpiVpnService : VpnService() {
 
     private var lastStrategy: String? = null
     private var lastArgs: String? = null
-    private var lastGlobal: Boolean? = null
     private var lastBypassedSites: ArrayList<String>? = null
 
     private val queryReceiver = object : BroadcastReceiver() {
@@ -129,10 +128,9 @@ class DpiVpnService : VpnService() {
             ACTION_START -> {
                 val strategy = intent?.getStringExtra("strategy")
                 val args = intent?.getStringExtra("args")
-                val global = if (intent?.hasExtra("global") == true) intent.getBooleanExtra("global", true) else null
                 val bypassedSites = intent?.getStringArrayListExtra("bypassedSites")
 
-                handleStart(strategy, args, global, bypassedSites)
+                handleStart(strategy, args, bypassedSites)
             }
             ACTION_STOP -> {
                 handleStop("Action Stop")
@@ -153,7 +151,7 @@ class DpiVpnService : VpnService() {
         super.onRevoke()
     }
 
-    private fun handleStart(strategy: String?, args: String?, global: Boolean?, bypassedSites: ArrayList<String>?) {
+    private fun handleStart(strategy: String?, args: String?, bypassedSites: ArrayList<String>?) {
         isStopping.set(false)
         val notification = createNotification(getString(R.string.notification_connecting))
         if (android.os.Build.VERSION.SDK_INT >= 34) {
@@ -166,13 +164,11 @@ class DpiVpnService : VpnService() {
             vpnLock.withLock {
                 val newStrategy = strategy ?: lastStrategy
                 val newArgs = args ?: lastArgs
-                val newGlobal = global ?: lastGlobal
                 val newSites = bypassedSites ?: lastBypassedSites
 
                 val configChanged = isRunning && (
                     newStrategy != lastStrategy ||
                     newArgs != lastArgs ||
-                    newGlobal != lastGlobal ||
                     newSites != lastBypassedSites
                 )
 
@@ -194,12 +190,12 @@ class DpiVpnService : VpnService() {
                 withContext(Dispatchers.IO) {
                     jniSetVpnService(this@DpiVpnService)
                 }
-                startVpnInternal(newStrategy, newArgs, newGlobal, newSites)
+                startVpnInternal(newStrategy, newArgs, newSites)
             }
         }
     }
 
-    private suspend fun startVpnInternal(strategyIn: String?, argsIn: String?, globalIn: Boolean?, bypassedSitesIn: ArrayList<String>?) = withContext(Dispatchers.IO) {
+    private suspend fun startVpnInternal(strategyIn: String?, argsIn: String?, bypassedSitesIn: ArrayList<String>?) = withContext(Dispatchers.IO) {
         val dataStoreManager = DataStoreManager(applicationContext)
         val prefs = dataStoreManager.getAllSettings().first()
         
@@ -207,7 +203,6 @@ class DpiVpnService : VpnService() {
         
         lastStrategy = strategyIn ?: prefs[DataStoreManager.SELECTED_STRATEGY] ?: "Auto (Recommended)"
         lastArgs = argsIn ?: prefs[DataStoreManager.CUSTOM_ARGS] ?: ""
-        lastGlobal = globalIn ?: prefs[DataStoreManager.GLOBAL_MODE] ?: true
         lastBypassedSites = bypassedSitesIn ?: ArrayList(prefs[DataStoreManager.CUSTOM_HOST_LIST]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList())
         
         val mtu = 1400 
@@ -262,14 +257,13 @@ class DpiVpnService : VpnService() {
                 }
             } catch (_: Exception) {}
         }
-        val globalMode = prefs[DataStoreManager.GLOBAL_MODE] ?: false
         val fakeSniPool = prefs[DataStoreManager.FAKE_SNI_POOL]?.toList() ?: listOf("google.com", "yandex.ru")
 
-        val resolvedFakeSni = Config.resolveFakeSni(lastStrategy!!, strategyFakeSniMap, fakeSniPool, globalMode)
+        val resolvedFakeSni = Config.resolveFakeSni(lastStrategy!!, strategyFakeSniMap, fakeSniPool)
         val strategyArgs = Config.getStrategyArgs(lastStrategy!!, lastArgs!!, resolvedFakeSni, enableQuic, parsedCustomStrategies)
 
-        AppLogger.i("YT", "[YT][NETWORK] connection started. Strategy: $lastStrategy, Mode: $runMode, Global: $lastGlobal, Resolved Fake SNI: $resolvedFakeSni, Effective DNS: $effectiveDns, QUIC Enabled: $enableQuic")
-        AppLogger.i("FAKE_SNI", "[FAKE_SNI] mode: globalMode=$globalMode, resolved domain: $resolvedFakeSni")
+        AppLogger.i("YT", "[YT][NETWORK] connection started. Strategy: $lastStrategy, Mode: $runMode, Resolved Fake SNI: $resolvedFakeSni, Effective DNS: $effectiveDns, QUIC Enabled: $enableQuic")
+        AppLogger.i("FAKE_SNI", "[FAKE_SNI] resolved domain: $resolvedFakeSni")
 
         val resolvedDnsIp = try {
             val endpoint = Config.parseDnsEndpoint(effectiveDns).getOrNull()
@@ -345,8 +339,12 @@ class DpiVpnService : VpnService() {
                     "-x", "1",
                     "-P", "protect"
                 )
+
+                if (!enableIpv6) {
+                    finalArgs.add("-X")
+                }
                 
-                if (lastGlobal == false && (lastBypassedSites?.isNotEmpty() == true)) {
+                if (lastBypassedSites?.isNotEmpty() == true) {
                     finalArgs.add("-H")
                     finalArgs.add(hostlistFile.absolutePath)
                 }
@@ -386,7 +384,7 @@ class DpiVpnService : VpnService() {
                     updateNotification(notificationText)
 
                     if (runMode == "VPN") {
-                        val configPath = createTunnelConfig(enableIpv6, host, port, resolvedDnsIp)
+                        val configPath = createTunnelConfig(enableIpv6, host, port, resolvedDnsIp, enableQuic)
                         Log.d("DpiVpnService", "Starting tunnel with config: $configPath")
                         
                         startHealthCheck()
@@ -429,10 +427,11 @@ class DpiVpnService : VpnService() {
                     }
 
                     try {
-                        val stats = tunnel.getStats()
-                        if (stats.size >= 2) {
-                            AppLogger.d("VPN", "[TRAFFIC] Rx: ${stats[0]} bytes, Tx: ${stats[1]} bytes (Proxy: OK, Tunnel: OK)")
-                        }
+                        val stats = tunnel.getDetailedStats()
+                        AppLogger.d(
+                            "VPN",
+                            "[TRAFFIC] Rx: ${stats.rxBytes} B (${stats.rxPackets} pkts), Tx: ${stats.txBytes} B (${stats.txPackets} pkts), Active Sessions: ${stats.activeSessions} (Proxy: OK, Tunnel: OK)"
+                        )
                     } catch (e: Exception) {
                         Log.w("DpiVpnService", "Error reading traffic stats: ${e.message}")
                     }
@@ -482,7 +481,7 @@ class DpiVpnService : VpnService() {
                     isPaused = false
                     isConnecting = true
                     updateVpnState(false, false, true, false, isError, startTime)
-                    startVpnInternal(lastStrategy, lastArgs, lastGlobal, lastBypassedSites)
+                    startVpnInternal(lastStrategy, lastArgs, lastBypassedSites)
                 }
             }
         }
@@ -512,7 +511,7 @@ class DpiVpnService : VpnService() {
         return false
     }
 
-    private fun createTunnelConfig(enableIpv6: Boolean, proxyHost: String, proxyPort: Int, dnsServer: String): String {
+    private fun createTunnelConfig(enableIpv6: Boolean, proxyHost: String, proxyPort: Int, dnsServer: String, enableQuic: Boolean): String {
         val mtu = 1400
         val tunnelName = "tun0"
         val config = """
@@ -538,6 +537,7 @@ class DpiVpnService : VpnService() {
               tcp-buffer-size: 262144
               udp-recv-buffer-size: 524288
               max-session-count: 16384
+              block-quic: ${!enableQuic}
               log-level: info
         """.trimIndent()
 

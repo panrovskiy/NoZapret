@@ -676,26 +676,53 @@ void clear_params(char *line, char **argv)
         mem_destroy(params.mempool);
         params.mempool = 0;
     }
-    for (int i = 0; i < params.need_free_n; i++) {
-        free(params.need_free[i]);
+    if (params.need_free) {
+        for (int i = 0; i < params.need_free_n; i++) {
+            free(params.need_free[i]);
+        }
+        free(params.need_free);
+        params.need_free = 0;
     }
     params.need_free_n = 0;
     
     struct desync_params *dp = params.dp;
     while (dp) {
-        free(dp->parts);
-        free(dp->tlsrec);
-        free(dp->fake_data.data);
-        free(dp->fake_sni_list);
-        mem_destroy(dp->hosts);
-        mem_destroy(dp->ipset);
+        if (dp->parts) {
+            free(dp->parts);
+            dp->parts = NULL;
+        }
+        if (dp->tlsrec) {
+            free(dp->tlsrec);
+            dp->tlsrec = NULL;
+        }
+        if (dp->fake_data.data &&
+            dp->fake_data.data != fake_tls.data &&
+            dp->fake_data.data != fake_http.data &&
+            dp->fake_data.data != fake_udp.data) {
+            free(dp->fake_data.data);
+        }
+        dp->fake_data.data = NULL;
+
+        if (dp->fake_sni_list) {
+            free(dp->fake_sni_list);
+            dp->fake_sni_list = NULL;
+        }
+        if (dp->hosts) {
+            mem_destroy(dp->hosts);
+            dp->hosts = NULL;
+        }
+        if (dp->ipset) {
+            mem_destroy(dp->ipset);
+            dp->ipset = NULL;
+        }
         
         struct desync_params *t = dp;
         dp = dp->next;
         memset(t, 0, sizeof(*t));
         free(t);
     }
-    params.dp = 0;
+    params.dp = NULL;
+    memset(&params, 0, sizeof(params));
 }
 
 
@@ -798,6 +825,8 @@ int parse_args(int argc, char **argv)
         case 'I':
             if (get_addr(optarg, &params.baddr) < 0)
                 invalid = 1;
+            else
+                params.custom_baddr = true;
             break;
             
         case 'b':
@@ -1127,7 +1156,11 @@ int parse_args(int argc, char **argv)
             
         case 'l':
             if (dp->fake_data.data) {
-                continue;
+                if (dp->fake_data.data != fake_tls.data &&
+                    dp->fake_data.data != fake_http.data &&
+                    dp->fake_data.data != fake_udp.data) {
+                    free(dp->fake_data.data);
+                }
             }
             dp->fake_data.data = ftob(optarg, &dp->fake_data.size);
             if (!dp->fake_data.data) {

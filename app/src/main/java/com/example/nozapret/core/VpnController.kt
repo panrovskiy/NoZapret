@@ -54,7 +54,7 @@ object VpnController {
         Log.d(TAG, "[CLEANUP] Tests stopped, proxy released=${!proxy.isRunning()}")
     }
 
-    fun startVpn(context: Context, strategy: String, args: String, global: Boolean, bypassedSites: List<String>) {
+    fun startVpn(context: Context, strategy: String, args: String, bypassedSites: List<String>) {
         controllerScope.launch {
             mutex.withLock {
                 Log.d(TAG, "[VPN] Start requested: strategy=$strategy")
@@ -66,7 +66,6 @@ object VpnController {
                     action = DpiVpnService.ACTION_START
                     putExtra("strategy", strategy)
                     putExtra("args", args)
-                    putExtra("global", global)
                     putStringArrayListExtra("bypassedSites", ArrayList(bypassedSites))
                 }
                 try {
