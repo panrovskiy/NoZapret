@@ -60,6 +60,9 @@ object Config {
         Strategy("youtube_ws_alt3", "YouTube WS (ALT 3)", "Alternative 3 WS multi-stage split desync strategy for YouTube.", "YouTube"),
         Strategy("youtube_light", "YouTube Light (Battery)", "Very light strategy that drains the battery less.", "YouTube"),
         Strategy("youtube_tls_split", "YouTube TLS Split", "Strategy using TLS record splitting and multi-stage disorder.", "YouTube"),
+        Strategy("youtube_googlevideo_split", "YouTube Googlevideo Split (Minimal)", "Single TCP split scoped to googlevideo.com; low-overhead baseline.", "YouTube"),
+        Strategy("youtube_googlevideo_disorder", "YouTube Googlevideo Disorder (Minimal)", "Single TCP disorder operation scoped to googlevideo.com.", "YouTube"),
+        Strategy("youtube_googlevideo_tlsrec", "YouTube Googlevideo TLS Record (Minimal)", "Single TLS record split scoped to googlevideo.com.", "YouTube"),
         Strategy("ru_discord_alt", "RU Discord (Alt)", "Alternative Discord bypass using fake SNI and auto-modes.", "Discord"),
         Strategy("ru_universal_powerful", "RU Universal (Powerful)", "Aggressive bypass for most blocked sites in Russia.", "General"),
         Strategy("simple_split", "Simple Split", "Basic TCP splitting at 2nd byte.", "Simple"),
@@ -175,6 +178,9 @@ object Config {
                 "--block-quic"
             )
             "YouTube TLS Split" -> parseCustomArgs("--fake 1 --fake-sni yandex.ru --ttl 3 --tlsrec 1+s --split 1 --block-quic")
+            "YouTube Googlevideo Split (Minimal)" -> parseCustomArgs("-H :googlevideo.com -s1+s")
+            "YouTube Googlevideo Disorder (Minimal)" -> parseCustomArgs("-H :googlevideo.com -d1+s")
+            "YouTube Googlevideo TLS Record (Minimal)" -> parseCustomArgs("-H :googlevideo.com -r1+s")
             "RU Discord (Alt)" -> arrayOf(
                 "--fake", "1",
                 "--fake-sni", "google.com",
@@ -370,7 +376,7 @@ object Config {
                     "--split", "--disorder", "--oob", "--tlsrec", 
                     "--fake-sni", "--fake-tls-mod", "--udp-fake", 
                     "--await-int", "--auto", "--mod-http", "--hosts",
-                    "-p", "-i", "-x", "-A", "-P"
+                    "-p", "-i", "-x", "-A", "-P", "-H"
                 ).contains(arg)
                 
                 if (needsValue) {
