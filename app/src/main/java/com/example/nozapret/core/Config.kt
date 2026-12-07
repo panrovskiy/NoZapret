@@ -178,9 +178,9 @@ object Config {
                 "--block-quic"
             )
             "YouTube TLS Split" -> parseCustomArgs("--fake 1 --fake-sni yandex.ru --ttl 3 --tlsrec 1+s --split 1 --block-quic")
-            "YouTube Googlevideo Split (Minimal)" -> parseCustomArgs("-H :googlevideo.com -s1+s")
-            "YouTube Googlevideo Disorder (Minimal)" -> parseCustomArgs("-H :googlevideo.com -d1+s")
-            "YouTube Googlevideo TLS Record (Minimal)" -> parseCustomArgs("-H :googlevideo.com -r1+s")
+            "YouTube Googlevideo Split (Minimal)" -> parseCustomArgs("-H :youtube.com -H :youtubei.googleapis.com -H :ytimg.com -H :googlevideo.com -H :youtube-nocookie.com -s1+s")
+            "YouTube Googlevideo Disorder (Minimal)" -> parseCustomArgs("-H :youtube.com -H :youtubei.googleapis.com -H :ytimg.com -H :googlevideo.com -H :youtube-nocookie.com -d1+s")
+            "YouTube Googlevideo TLS Record (Minimal)" -> parseCustomArgs("-H :youtube.com -H :youtubei.googleapis.com -H :ytimg.com -H :googlevideo.com -H :youtube-nocookie.com -r1+s")
             "RU Discord (Alt)" -> arrayOf(
                 "--fake", "1",
                 "--fake-sni", "google.com",
