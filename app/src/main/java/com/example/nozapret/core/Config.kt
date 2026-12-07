@@ -60,9 +60,9 @@ object Config {
         Strategy("youtube_ws_alt3", "YouTube WS (ALT 3)", "Alternative 3 WS multi-stage split desync strategy for YouTube.", "YouTube"),
         Strategy("youtube_light", "YouTube Light (Battery)", "Very light strategy that drains the battery less.", "YouTube"),
         Strategy("youtube_tls_split", "YouTube TLS Split", "Strategy using TLS record splitting and multi-stage disorder.", "YouTube"),
-        Strategy("youtube_googlevideo_split", "YouTube Googlevideo Split (Minimal)", "Single TCP split scoped to googlevideo.com; low-overhead baseline.", "YouTube"),
-        Strategy("youtube_googlevideo_disorder", "YouTube Googlevideo Disorder (Minimal)", "Single TCP disorder operation scoped to googlevideo.com.", "YouTube"),
-        Strategy("youtube_googlevideo_tlsrec", "YouTube Googlevideo TLS Record (Minimal)", "Single TLS record split scoped to googlevideo.com.", "YouTube"),
+        Strategy("youtube_stream_oob25", "YouTube Stream OOB 25", "ByeDPI community-reported disorder + OOB split at SNI offset 25; TCP/TLS only.", "YouTube"),
+        Strategy("youtube_stream_tlsrec25", "YouTube Stream TLS Record 25", "ByeDPI community-reported disorder + TLS record split at SNI offset 25.", "YouTube"),
+        Strategy("youtube_stream_oob_auto", "YouTube Stream OOB Auto", "ByeDPI community-reported OOB variant with timeout/redirect fallback handling.", "YouTube"),
         Strategy("ru_discord_alt", "RU Discord (Alt)", "Alternative Discord bypass using fake SNI and auto-modes.", "Discord"),
         Strategy("ru_universal_powerful", "RU Universal (Powerful)", "Aggressive bypass for most blocked sites in Russia.", "General"),
         Strategy("simple_split", "Simple Split", "Basic TCP splitting at 2nd byte.", "Simple"),
@@ -178,9 +178,9 @@ object Config {
                 "--block-quic"
             )
             "YouTube TLS Split" -> parseCustomArgs("--fake 1 --fake-sni yandex.ru --ttl 3 --tlsrec 1+s --split 1 --block-quic")
-            "YouTube Googlevideo Split (Minimal)" -> parseCustomArgs("-H :youtube.com -H :youtubei.googleapis.com -H :ytimg.com -H :googlevideo.com -H :youtube-nocookie.com -s1+s")
-            "YouTube Googlevideo Disorder (Minimal)" -> parseCustomArgs("-H :youtube.com -H :youtubei.googleapis.com -H :ytimg.com -H :googlevideo.com -H :youtube-nocookie.com -d1+s")
-            "YouTube Googlevideo TLS Record (Minimal)" -> parseCustomArgs("-H :youtube.com -H :youtubei.googleapis.com -H :ytimg.com -H :googlevideo.com -H :youtube-nocookie.com -r1+s")
+            "YouTube Stream OOB 25" -> parseCustomArgs("-d1 -o25+s")
+            "YouTube Stream TLS Record 25" -> parseCustomArgs("-d1 -r25+s")
+            "YouTube Stream OOB Auto" -> parseCustomArgs("-o1 -o25+s -T3 -At")
             "RU Discord (Alt)" -> arrayOf(
                 "--fake", "1",
                 "--fake-sni", "google.com",
