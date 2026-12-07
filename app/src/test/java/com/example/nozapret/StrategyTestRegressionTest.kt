@@ -80,8 +80,16 @@ class StrategyTestRegressionTest {
 
         profiles.forEach { (name, operation) ->
             val args = Config.getStrategyArgs(name, enableQuic = true)
-            assertTrue("$name must scope processing to googlevideo.com", args.contains("-H"))
-            assertTrue("$name must provide the googlevideo.com host list", args.contains(":googlevideo.com"))
+            assertTrue("$name must scope processing to YouTube hosts", args.contains("-H"))
+            listOf(
+                ":youtube.com",
+                ":youtubei.googleapis.com",
+                ":ytimg.com",
+                ":googlevideo.com",
+                ":youtube-nocookie.com"
+            ).forEach { host ->
+                assertTrue("$name must include $host", args.contains(host))
+            }
             assertTrue("$name must contain its single intended operation", args.contains(operation))
             assertEquals("$name must not add UDP fake packets", false, args.contains("-a1"))
             assertEquals("$name must not add Fake SNI", false, args.contains("-f") || args.contains("--fake"))
