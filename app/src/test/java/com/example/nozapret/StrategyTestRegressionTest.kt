@@ -71,6 +71,34 @@ class StrategyTestRegressionTest {
     }
 
     @Test
+    fun testGooglevideoProfilesAreHostScopedAndMinimal() {
+        val profiles = mapOf(
+            "YouTube Googlevideo Split (Minimal)" to "-s1+s",
+            "YouTube Googlevideo Disorder (Minimal)" to "-d1+s",
+            "YouTube Googlevideo TLS Record (Minimal)" to "-r1+s"
+        )
+
+        profiles.forEach { (name, operation) ->
+            val args = Config.getStrategyArgs(name, enableQuic = true)
+            assertTrue("$name must scope processing to googlevideo.com", args.contains("-H"))
+            assertTrue("$name must provide the googlevideo.com host list", args.contains(":googlevideo.com"))
+            assertTrue("$name must contain its single intended operation", args.contains(operation))
+            assertEquals("$name must not add UDP fake packets", false, args.contains("-a1"))
+            assertEquals("$name must not add Fake SNI", false, args.contains("-f") || args.contains("--fake"))
+            assertTrue("$name arguments must pass validation", Config.validateStrategyArgs(args).isSuccess)
+        }
+    }
+
+    @Test
+    fun testGooglevideoProfilesRespectQuicSetting() {
+        val enabled = Config.getStrategyArgs("YouTube Googlevideo Split (Minimal)", enableQuic = true)
+        val disabled = Config.getStrategyArgs("YouTube Googlevideo Split (Minimal)", enableQuic = false)
+
+        assertFalse(enabled.contains("--block-quic"))
+        assertTrue(disabled.contains("--block-quic"))
+    }
+
+    @Test
     fun testFakeSniSupportForCustomStrategies() {
         assertTrue(Config.supportsFakeSni("Auto (Recommended)"))
         assertTrue(Config.supportsFakeSni("My User Custom Strategy"))
