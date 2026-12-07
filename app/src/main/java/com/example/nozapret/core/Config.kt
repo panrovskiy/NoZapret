@@ -93,11 +93,6 @@ object Config {
         val fakeSniStrategies = setOf(
             "Auto (Recommended)",
             "Modern Ultra",
-            "YouTube WS",
-            "YouTube WS (ALT)",
-            "YouTube WS (ALT 2)",
-            "YouTube WS (ALT 3)",
-            "YouTube TLS Split",
             "RU Universal (Powerful)",
             "RU Discord (Alt)",
             "Simple Fake",
@@ -131,7 +126,11 @@ object Config {
         if (idx >= 0 && idx + 1 < defaultArgs.size) {
             return defaultArgs[idx + 1].trim().ifEmpty { null }
         }
-        return null
+        val idxShort = defaultArgs.indexOf("-n")
+        if (idxShort >= 0 && idxShort + 1 < defaultArgs.size) {
+            return defaultArgs[idxShort + 1].trim().ifEmpty { null }
+        }
+        return "vk.ru"
     }
 
     fun getStrategyArgs(
@@ -252,14 +251,18 @@ object Config {
         }
 
         val effectiveFakeSni = customStrat?.fakeSni ?: fakeSni
-        val activeFakeSni = effectiveFakeSni?.trim()
+        val activeFakeSni = (effectiveFakeSni?.trim() ?: "vk.ru").ifEmpty { "vk.ru" }
 
-        if (activeFakeSni != null && (supportsFakeSni(name) || customStrat != null)) {
+        if (supportsFakeSni(name) || customStrat != null) {
             val resultList = mutableListOf<String>()
             var i = 0
+            var hasFake = false
             while (i < argsList.size) {
                 val arg = argsList[i]
-                if (arg == "--fake-sni" || arg == "-n") {
+                if (arg == "--fake" || arg == "-f" || arg.startsWith("-f")) {
+                    hasFake = true
+                    resultList.add(arg)
+                } else if (arg == "--fake-sni" || arg == "-n") {
                     if (i + 1 < argsList.size && !argsList[i + 1].startsWith("-")) {
                         i++
                     }
@@ -268,10 +271,12 @@ object Config {
                 }
                 i++
             }
-            if (activeFakeSni.isNotEmpty()) {
-                resultList.add("--fake-sni")
-                resultList.add(activeFakeSni)
+            if (!hasFake) {
+                resultList.add(0, "1")
+                resultList.add(0, "-f")
             }
+            resultList.add("-n")
+            resultList.add(activeFakeSni)
             return resultList.toTypedArray()
         }
 

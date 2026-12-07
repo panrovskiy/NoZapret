@@ -110,7 +110,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val dnsPings = mutableStateMapOf<String, Long?>()
 
-    private suspend fun measureLaunchDnsPings() = coroutineScope {
+    fun refreshDnsPings() {
+        viewModelScope.launch(Dispatchers.IO) {
+            measureLaunchDnsPings(delayMs = 0L)
+        }
+    }
+
+    private suspend fun measureLaunchDnsPings(delayMs: Long = 1000L) = coroutineScope {
+        if (delayMs > 0) {
+            delay(delayMs.milliseconds)
+        }
         Config.PRESET_DNS_SERVERS.forEach { preset ->
             launch {
                 val ping = measureSingleDnsPing(preset.address)

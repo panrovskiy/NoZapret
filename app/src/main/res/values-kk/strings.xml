@@ -465,4 +465,9 @@
     <string name="notification_update_available_text">%1$s нұсқасы қолжетімді. Ашу үшін басыңыз.</string>
     <string name="notification_batch_testing_complete_title">Тексеру аяқталды</string>
     <string name="notification_batch_testing_complete_text">Барлық стратегия тестілері орындалды. Сәтті: %1$d/%2$d.</string>
+
+    <!-- DNS Selector UI -->
+    <string name="btn_refresh_pings">Пингті жаңарту</string>
+    <string name="label_dns_selector_custom">Жеке (Енгізу немесе қою)</string>
+    <string name="label_dns_placeholder">IP, DoH, DoT немесе DoQ мекенжайы</string>
 </resources>

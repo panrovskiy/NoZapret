@@ -465,4 +465,9 @@
     <string name="notification_update_available_text">Version %1$s is available. Tap to open update details.</string>
     <string name="notification_batch_testing_complete_title">Test Completed</string>
     <string name="notification_batch_testing_complete_text">All strategy tests finished. %1$d/%2$d succeeded.</string>
+
+    <!-- DNS Selector UI -->
+    <string name="btn_refresh_pings">Refresh Pings</string>
+    <string name="label_dns_selector_custom">Custom (Enter or Paste)</string>
+    <string name="label_dns_placeholder">IP, DoH, DoT, or DoQ address</string>
 </resources>

@@ -76,6 +76,7 @@ fun SettingsTab(
     dnsServer: String,
     onDnsChange: (String) -> Unit,
     dnsPings: Map<String, Long?> = emptyMap(),
+    onRefreshDnsPings: () -> Unit = {},
     enableQuic: Boolean = true,
     onEnableQuicChange: (Boolean) -> Unit = {},
     customArgs: String,
@@ -628,6 +629,7 @@ fun SettingsTab(
                                         DnsSelectorDialog(
                                             currentDns = dnsServer,
                                             dnsPings = dnsPings,
+                                            onRefreshPings = onRefreshDnsPings,
                                             onSelectDns = onDnsChange,
                                             onDismiss = { showDnsDialog = false }
                                         )
@@ -1451,8 +1453,13 @@ fun SettingsTab(
                                             )
                                             Spacer(Modifier.height(4.dp))
                                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                val statText = if (stat.second >= stat.third && stat.third > 0) {
+                                                    stringResource(R.string.test_success_count, stat.first, stat.third)
+                                                } else {
+                                                    stringResource(R.string.test_stat_format, stat.first, stat.second, stat.third)
+                                                }
                                                 Text(
-                                                    stringResource(R.string.test_stat_format, stat.first, stat.second, stat.third),
+                                                    statText,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1492,6 +1499,7 @@ fun SettingsTab(
 fun DnsSelectorDialog(
     currentDns: String,
     dnsPings: Map<String, Long?>,
+    onRefreshPings: () -> Unit = {},
     onSelectDns: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1502,7 +1510,18 @@ fun DnsSelectorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.label_dns_server), fontWeight = FontWeight.Bold) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.label_dns_server), fontWeight = FontWeight.Bold)
+                IconButton(onClick = onRefreshPings) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.btn_refresh_pings))
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -1593,7 +1612,7 @@ fun DnsSelectorDialog(
                                 onClick = { isCustom = true }
                             )
                             Text(
-                                text = "Custom (Enter or Paste)",
+                                text = stringResource(R.string.label_dns_selector_custom),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1603,8 +1622,8 @@ fun DnsSelectorDialog(
                             OutlinedTextField(
                                 value = customInput,
                                 onValueChange = { customInput = it },
-                                label = { Text("IP, DoH, DoT, or DoQ address") },
-                                placeholder = { Text("e.g. 1.1.1.1 or https://...") },
+                                label = { Text(stringResource(R.string.label_dns_placeholder)) },
+                                placeholder = { Text("1.1.1.1, https://...") },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 8.dp),

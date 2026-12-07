@@ -465,4 +465,9 @@
     <string name="notification_update_available_text">Версія %1$s доступна. Натисніть для відкриття.</string>
     <string name="notification_batch_testing_complete_title">Тестування завершено</string>
     <string name="notification_batch_testing_complete_text">Усі тести стратегій виконано. Успішно: %1$d/%2$d.</string>
+
+    <!-- DNS Selector UI -->
+    <string name="btn_refresh_pings">Оновити пінг</string>
+    <string name="label_dns_selector_custom">Свій (Ввести або вставити)</string>
+    <string name="label_dns_placeholder">Адреса IP, DoH, DoT або DoQ</string>
 </resources>

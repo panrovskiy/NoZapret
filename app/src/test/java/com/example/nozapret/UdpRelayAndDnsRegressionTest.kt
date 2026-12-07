@@ -198,8 +198,8 @@ class UdpRelayAndDnsRegressionTest {
     @Test
     fun testPcapdroidRr6AndRedirectorDesyncArgs() {
         val autoArgs = Config.getStrategyArgs("Auto (Recommended)", enableQuic = false)
-        assertTrue("Auto strategy must include --fake flag to trigger DESYNC_FAKE", autoArgs.contains("--fake"))
-        assertTrue("Auto strategy must include --fake-sni", autoArgs.contains("--fake-sni"))
+        assertTrue("Auto strategy must include --fake flag to trigger DESYNC_FAKE", autoArgs.contains("--fake") || autoArgs.contains("-f"))
+        assertTrue("Auto strategy must include fake sni domain", autoArgs.contains("-n") || autoArgs.contains("--fake-sni"))
         assertTrue("Auto strategy must block QUIC to force TCP fallback", autoArgs.contains("--block-quic"))
 
         val youtubeWsArgs = Config.getStrategyArgs("YouTube WS", enableQuic = false)

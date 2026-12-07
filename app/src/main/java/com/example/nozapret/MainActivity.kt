@@ -568,6 +568,7 @@ fun MainScreen(viewModel: MainViewModel) {
                                 dnsServer = viewModel.dnsServer,
                                 onDnsChange = viewModel::updateDnsServer,
                                 dnsPings = viewModel.dnsPings,
+                                onRefreshDnsPings = viewModel::refreshDnsPings,
                                 enableQuic = viewModel.enableQuic,
                                 onEnableQuicChange = viewModel::updateEnableQuic,
                                 customArgs = viewModel.customArgs,
