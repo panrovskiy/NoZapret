@@ -112,7 +112,14 @@ struct desync_params {
     struct part *tlsrec;
     uint8_t tlsminor;
     bool tlsminor_set;
-    
+
+    int wssize;
+    int wssize_scale;
+    bool wssize_retry;
+    int wssize_retry_max;
+    bool wssize_compensate;
+    int wssize_cutoff;
+
     int proto;
     short detect;
     short auto_level;

@@ -258,9 +258,10 @@ class DpiVpnService : VpnService() {
             } catch (_: Exception) {}
         }
         val fakeSniPool = prefs[DataStoreManager.FAKE_SNI_POOL]?.toList() ?: listOf("google.com", "yandex.ru")
+        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: false
 
         val resolvedFakeSni = Config.resolveFakeSni(lastStrategy!!, strategyFakeSniMap, fakeSniPool)
-        val strategyArgs = Config.getStrategyArgs(lastStrategy!!, lastArgs!!, resolvedFakeSni, enableQuic, parsedCustomStrategies)
+        val strategyArgs = Config.getStrategyArgs(lastStrategy!!, lastArgs!!, resolvedFakeSni, enableQuic, parsedCustomStrategies, enableYoutubeWs)
 
         AppLogger.i("YT", "[YT][NETWORK] connection started. Strategy: $lastStrategy, Mode: $runMode, Resolved Fake SNI: $resolvedFakeSni, Effective DNS: $effectiveDns, QUIC Enabled: $enableQuic")
         AppLogger.i("FAKE_SNI", "[FAKE_SNI] resolved domain: $resolvedFakeSni")

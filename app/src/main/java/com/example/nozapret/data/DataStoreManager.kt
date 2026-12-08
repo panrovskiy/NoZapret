@@ -30,6 +30,7 @@ class DataStoreManager(context: Context) {
         val AUTO_CONNECT = booleanPreferencesKey("auto_connect")
         val ENABLE_IPV6 = booleanPreferencesKey("enable_ipv6")
         val ENABLE_QUIC = booleanPreferencesKey("enable_quic")
+        val ENABLE_YOUTUBE_WS = booleanPreferencesKey("enable_youtube_ws")
         val LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
         val RUN_MODE = stringPreferencesKey("run_mode") // VPN or Proxy
         val PRESET_OVERRIDES = stringPreferencesKey("preset_overrides") // JSON object map

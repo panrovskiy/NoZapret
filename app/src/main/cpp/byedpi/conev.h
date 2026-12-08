@@ -102,6 +102,10 @@ struct eval {
     const char *restore_orig;
     size_t restore_orig_len;
     unsigned int part_sent;
+
+    int wssize_rounds;
+    int wssize_retries;
+    bool wssize_compensated;
 };
 
 struct poolhd {

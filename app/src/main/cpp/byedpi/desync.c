@@ -345,9 +345,10 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
 static void restore_state(struct eval *val)
 {
     #ifdef __linux__
-    if (val->restore_fake) {
+    if (val->restore_fake && val->restore_fake != (char*)MAP_FAILED) {
         munmap(val->restore_fake, val->restore_fake_len);
         val->restore_fake = 0;
+        val->restore_fake_len = 0;
     }
     if (val->restore_md5) {
         set_md5sig(val->fd, 0);
@@ -562,6 +563,15 @@ ssize_t desync(struct poolhd *pool,
                     struct packet pkt = get_tcp_fake(buffer, n, &info, &dp);
                     if (!pkt.data) {
                         return -1;
+                    }
+                    if (val->restore_fake && val->restore_fake != (char*)MAP_FAILED) {
+                        #ifdef __linux__
+                        munmap(val->restore_fake, val->restore_fake_len);
+                        #else
+                        free(val->restore_fake);
+                        #endif
+                        val->restore_fake = 0;
+                        val->restore_fake_len = 0;
                     }
                     val->restore_fake = pkt.data;
                     val->restore_fake_len = (size_t)pkt.size;

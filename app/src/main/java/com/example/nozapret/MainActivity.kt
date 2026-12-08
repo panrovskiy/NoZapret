@@ -571,6 +571,8 @@ fun MainScreen(viewModel: MainViewModel) {
                                 onRefreshDnsPings = viewModel::refreshDnsPings,
                                 enableQuic = viewModel.enableQuic,
                                 onEnableQuicChange = viewModel::updateEnableQuic,
+                                enableYoutubeWs = viewModel.enableYoutubeWs,
+                                onEnableYoutubeWsChange = viewModel::updateEnableYoutubeWs,
                                 customArgs = viewModel.customArgs,
                                 onCustomArgsChange = viewModel::updateCustomArgs,
                                 excludeSelf = viewModel.excludeSelf,
@@ -721,7 +723,11 @@ fun MainScreen(viewModel: MainViewModel) {
             )
         }
 
-        if (selectedTestStrategyForDetails != null) {
+        if (!selectedTestStrategyForDetails.isNullOrBlank()) {
+            val rawDetails = selectedTestStrategyForDetails!!
+            val parts = rawDetails.split("|")
+            val stratName = parts.firstOrNull() ?: ""
+
             ModalBottomSheet(
                 onDismissRequest = { selectedTestStrategyForDetails = null },
                 sheetState = sheetState,
@@ -730,11 +736,9 @@ fun MainScreen(viewModel: MainViewModel) {
                 tonalElevation = 8.dp
             ) {
                 TestDetailsView(
-                    strategyName = selectedTestStrategyForDetails!!.split("|").first(),
+                    strategyName = stratName,
                     results = run {
-                        val parts = selectedTestStrategyForDetails!!.split("|")
-                        val strategy = parts.first()
-                        val allResults = viewModel.testResults[strategy] ?: emptyMap()
+                        val allResults = viewModel.testResults[stratName] ?: emptyMap()
                         if (parts.size > 1) {
                             val presetName = parts[1]
                             val presetSites = Config.PRESETS.find { it.first == presetName }?.second?.filter { !it.contains("/") } ?: emptyList()

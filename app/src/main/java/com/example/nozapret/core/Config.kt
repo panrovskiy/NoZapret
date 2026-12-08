@@ -89,7 +89,10 @@ object Config {
     fun getStrategyById(id: String): Strategy? = STRATEGIES_DATA.find { it.id == id }
     fun getStrategyByName(name: String): Strategy? = STRATEGIES_DATA.find { it.name == name }
 
-    fun supportsFakeSni(name: String): Boolean {
+    fun supportsFakeSni(name: String, customStrat: CustomStrategy? = null): Boolean {
+        if (customStrat != null) {
+            return !customStrat.fakeSni.isNullOrBlank()
+        }
         val fakeSniStrategies = setOf(
             "Auto (Recommended)",
             "Modern Ultra",
@@ -102,16 +105,20 @@ object Config {
         if (fakeSniStrategies.contains(name)) return true
         val strat = getStrategyByName(name)
         if (strat != null && (strat.category == "Simple Fake" || strat.category == "Fake")) return true
-        if (strat == null || name == "Custom" || name.startsWith("custom_")) return true
+        if (name == "Custom" || name.startsWith("custom_") || name.contains("Custom")) return true
         return false
     }
 
     fun resolveFakeSni(
         strategyName: String,
         strategyFakeSniMap: Map<String, String>,
-        fakeSniPool: List<String>
+        fakeSniPool: List<String>,
+        customStrat: CustomStrategy? = null
     ): String? {
-        if (!supportsFakeSni(strategyName)) {
+        if (customStrat != null || strategyName == "Custom" || strategyName.startsWith("custom_")) {
+            return customStrat?.fakeSni?.trim()?.ifEmpty { null }
+        }
+        if (!supportsFakeSni(strategyName, customStrat)) {
             return null
         }
         val mappedValue = strategyFakeSniMap[strategyName]
@@ -121,15 +128,6 @@ object Config {
         if (fakeSniPool.isNotEmpty()) {
             return fakeSniPool.firstOrNull()?.trim()?.ifEmpty { null }
         }
-        val defaultArgs = getStrategyArgs(strategyName)
-        val idx = defaultArgs.indexOf("--fake-sni")
-        if (idx >= 0 && idx + 1 < defaultArgs.size) {
-            return defaultArgs[idx + 1].trim().ifEmpty { null }
-        }
-        val idxShort = defaultArgs.indexOf("-n")
-        if (idxShort >= 0 && idxShort + 1 < defaultArgs.size) {
-            return defaultArgs[idxShort + 1].trim().ifEmpty { null }
-        }
         return "vk.ru"
     }
 
@@ -138,7 +136,8 @@ object Config {
         customArgs: String = "",
         fakeSni: String? = null,
         enableQuic: Boolean = true,
-        customStrategies: List<CustomStrategy> = emptyList()
+        customStrategies: List<CustomStrategy> = emptyList(),
+        enableYoutubeWs: Boolean = false
     ): Array<String> {
         val customStrat = customStrategies.find { it.name == name || it.id == name }
         val effectiveCustomArgs = customStrat?.userArgs ?: customArgs
@@ -165,10 +164,10 @@ object Config {
                 "--udp-fake", "5",
                 "--block-quic"
             )
-            "YouTube WS" -> parseCustomArgs("-o1 -d1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s -a1 -Ar -s1+s -s7+s -s16+s -a1 --block-quic")
-            "YouTube WS (ALT)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --block-quic")
-            "YouTube WS (ALT 2)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s3+s -s5+s -s8+s -s12+s -s18+s -s26+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --block-quic")
-            "YouTube WS (ALT 3)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s3+s -s8+s -s16+s -a1 --block-quic")
+            "YouTube WS" -> parseCustomArgs("-o1 -d1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s -a1 -Ar -s1+s -s7+s -s16+s -a1 --wssize 1 --wssize-retry --wssize-compensate --block-quic")
+            "YouTube WS (ALT)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --wssize 2 --wssize-retry --wssize-compensate --block-quic")
+            "YouTube WS (ALT 2)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s3+s -s5+s -s8+s -s12+s -s18+s -s26+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --wssize 4 --wssize-retry --wssize-compensate --block-quic")
+            "YouTube WS (ALT 3)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s3+s -s8+s -s16+s -a1 --wssize 8 --wssize-retry --wssize-compensate --block-quic")
             "YouTube Light (Battery)" -> arrayOf(
                 "--tlsrec", "1+s",
                 "--split", "1",
@@ -177,7 +176,6 @@ object Config {
             "YouTube TLS Split" -> parseCustomArgs("--fake 1 --fake-sni yandex.ru --ttl 3 --tlsrec 1+s --split 1 --block-quic")
             "RU Discord (Alt)" -> arrayOf(
                 "--fake", "1",
-                "--fake-sni", "google.com",
                 "--ttl", "3",
                 "--disorder", "1",
                 "--split", "1",
@@ -185,7 +183,6 @@ object Config {
             )
             "RU Universal (Powerful)" -> arrayOf(
                 "--fake", "1",
-                "--fake-sni", "yandex.ru",
                 "--ttl", "3",
                 "--tlsrec", "1+s",
                 "--disorder", "1",
@@ -250,10 +247,52 @@ object Config {
             argsList.removeAll { it == "--block-quic" }
         }
 
-        val effectiveFakeSni = customStrat?.fakeSni ?: fakeSni
-        val activeFakeSni = (effectiveFakeSni?.trim() ?: "vk.ru").ifEmpty { "vk.ru" }
+        if (enableYoutubeWs) {
+            if (!argsList.contains("--wssize")) {
+                argsList.add("--wssize")
+                argsList.add("1")
+                argsList.add("--wssize-retry")
+                argsList.add("--wssize-compensate")
+            }
+        } else {
+            val filtered = mutableListOf<String>()
+            var skipNext = false
+            for (arg in argsList) {
+                if (skipNext) {
+                    skipNext = false
+                    continue
+                }
+                if (arg == "--wssize" || arg == "--wssize-scale" || arg == "--wssize-cutoff" || arg == "-w" || arg == "-k" || arg == "-N") {
+                    skipNext = true
+                    continue
+                }
+                if (arg == "--wssize-retry" || arg == "--wssize-compensate" || arg == "-G" || arg == "-z") {
+                    continue
+                }
+                filtered.add(arg)
+            }
+            argsList.clear()
+            argsList.addAll(filtered)
+        }
 
-        if (supportsFakeSni(name) || customStrat != null) {
+        if (argsList.isEmpty() || (argsList.size == 1 && argsList[0] == "--block-quic")) {
+            argsList.add(0, "-s1")
+        }
+
+        val isCustom = customStrat != null || name == "Custom" || name.startsWith("custom_")
+        val activeFakeSni = if (isCustom) {
+            customStrat?.fakeSni?.trim()?.ifEmpty { null }
+        } else {
+            fakeSni?.trim()?.ifEmpty { null } ?: "vk.ru"
+        }
+
+        val shouldApplyFakeSni = if (isCustom) {
+            !activeFakeSni.isNullOrBlank()
+        } else {
+            supportsFakeSni(name) && !activeFakeSni.isNullOrBlank()
+        }
+
+        if (shouldApplyFakeSni && !activeFakeSni.isNullOrBlank()) {
             val resultList = mutableListOf<String>()
             var i = 0
             var hasFake = false
@@ -277,6 +316,21 @@ object Config {
             }
             resultList.add("-n")
             resultList.add(activeFakeSni)
+            return resultList.toTypedArray()
+        } else if (isCustom && activeFakeSni.isNullOrBlank()) {
+            val resultList = mutableListOf<String>()
+            var i = 0
+            while (i < argsList.size) {
+                val arg = argsList[i]
+                if (arg == "--fake-sni" || arg == "-n") {
+                    if (i + 1 < argsList.size && !argsList[i + 1].startsWith("-")) {
+                        i++
+                    }
+                } else {
+                    resultList.add(arg)
+                }
+                i++
+            }
             return resultList.toTypedArray()
         }
 

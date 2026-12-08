@@ -313,6 +313,8 @@ Java_com_example_nozapret_core_ByeDpiProxy_jniStartProxy(JNIEnv *env, [[maybe_un
 
     lock.lock();
     log_info(LOG_TAG, "jniStartProxy: byedpi_main returned " + std::to_string(result));
+    clear_params(nullptr, nullptr);
+    reset_params();
 
     server_fd = -1;
     g_proxy_running.store(false);

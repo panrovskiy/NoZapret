@@ -79,6 +79,8 @@ fun SettingsTab(
     onRefreshDnsPings: () -> Unit = {},
     enableQuic: Boolean = true,
     onEnableQuicChange: (Boolean) -> Unit = {},
+    enableYoutubeWs: Boolean = false,
+    onEnableYoutubeWsChange: (Boolean) -> Unit = {},
     customArgs: String,
     onCustomArgsChange: (String) -> Unit,
     excludeSelf: Boolean,
@@ -606,6 +608,13 @@ fun SettingsTab(
                                         trailingContent = { Switch(checked = enableQuic, onCheckedChange = onEnableQuicChange) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onEnableQuicChange(!enableQuic) }
+                                    )
+                                    ListItem(
+                                        headlineContent = { Text(stringResource(R.string.label_youtube_ws_setting)) },
+                                        supportingContent = { Text(stringResource(R.string.supporting_youtube_ws_setting)) },
+                                        trailingContent = { Switch(checked = enableYoutubeWs, onCheckedChange = onEnableYoutubeWsChange) },
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        modifier = Modifier.bouncingClickable { onEnableYoutubeWsChange(!enableYoutubeWs) }
                                     )
                                     var showDnsDialog by remember { mutableStateOf(false) }
                                     val matchedPreset = Config.PRESET_DNS_SERVERS.find { it.address == dnsServer.trim() }

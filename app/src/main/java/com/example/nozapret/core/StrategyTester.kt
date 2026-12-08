@@ -118,8 +118,10 @@ class StrategyTester(private val application: Application) {
             } catch (_: Exception) {}
         }
 
+        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: false
+
         val strategyArgs = try {
-            Config.getStrategyArgs(strategyName, customArgs, resolvedFakeSni, enableQuic, parsedCustomStrats)
+            Config.getStrategyArgs(strategyName, customArgs, resolvedFakeSni, enableQuic, parsedCustomStrats, enableYoutubeWs)
         } catch (e: Exception) {
             AppLogger.e("TEST", "[TEST] Failed to generate args for $strategyName: ${e.message}")
             return@withContext false
@@ -366,37 +368,55 @@ class StrategyTester(private val application: Application) {
     private suspend fun fastHttpCheck(domain: String, direct: Boolean, strategyClient: OkHttpClient? = null): Pair<Boolean, String?> {
         return withContext(Dispatchers.IO) {
             try {
-                val client = if (direct) {
+                val baseClient = if (direct) {
                     okHttpClient.newBuilder()
                         .connectTimeout(3, TimeUnit.SECONDS)
                         .readTimeout(3, TimeUnit.SECONDS)
+                        .followRedirects(true)
+                        .followSslRedirects(true)
                         .build()
                 } else {
-                    strategyClient ?: okHttpClient.newBuilder()
+                    (strategyClient ?: okHttpClient).newBuilder()
                         .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081)))
                         .connectTimeout(3, TimeUnit.SECONDS)
                         .readTimeout(3, TimeUnit.SECONDS)
+                        .followRedirects(true)
+                        .followSslRedirects(true)
                         .build()
                 }
-                
-                val isMediaDomain = domain.contains("googlevideo") || domain.contains("gvt1") || domain.contains("discord.media")
-                val scheme = if (isMediaDomain) "https" else "http"
-                val reqBuilder = Request.Builder()
-                    .url("$scheme://$domain")
-                    .header("User-Agent", "Mozilla/5.0 (Android 14)")
-                    .header("Connection", "close")
 
-                if (isMediaDomain) {
-                    reqBuilder.header("Range", "bytes=0-1023")
+                val isMediaDomain = domain.contains("googlevideo") || domain.contains("gvt1") || domain.contains("discord.media")
+                val schemes = if (isMediaDomain) listOf("https") else listOf("https", "http")
+
+                var lastErr: String? = null
+                for (scheme in schemes) {
+                    try {
+                        val reqBuilder = Request.Builder()
+                            .url("$scheme://$domain")
+                            .header("User-Agent", "Mozilla/5.0 (Android 14)")
+                            .header("Connection", "close")
+
+                        if (isMediaDomain) {
+                            reqBuilder.header("Range", "bytes=0-1023")
+                        }
+
+                        baseClient.newCall(reqBuilder.build()).execute().use { response ->
+                            val isOk = response.isSuccessful || response.code == 206 || response.code in 200..499 || response.code == 520 || response.code == 522
+                            if (isOk) {
+                                return@withContext Pair(true, null)
+                            } else {
+                                lastErr = "HTTP ${response.code}"
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        lastErr = e.message ?: "HTTP Connection failed"
+                    }
                 }
-                
-                client.newCall(reqBuilder.build()).execute().use { response ->
-                    val isOk = response.isSuccessful || response.code == 206 || response.code < 500
-                    Pair(isOk, if (!isOk) "HTTP ${response.code}" else null)
-                }
+                Pair(false, lastErr)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Pair(false, e.message)
+                Pair(false, e.message ?: "HTTP check error")
             }
         }
     }

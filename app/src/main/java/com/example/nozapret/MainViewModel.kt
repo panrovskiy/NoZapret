@@ -72,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var autoConnect by settingsManager::autoConnect
     var enableIpv6 by settingsManager::enableIpv6
     var enableQuic by settingsManager::enableQuic
+    var enableYoutubeWs by settingsManager::enableYoutubeWs
     var customPrimaryColor by settingsManager::customPrimaryColor
     var customThemeBase by settingsManager::customThemeBase
     var runMode by settingsManager::runMode
@@ -377,6 +378,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateAutoConnect(e: Boolean) = settingsManager.updateAutoConnect(e)
+    fun updateEnableYoutubeWs(e: Boolean) = settingsManager.updateEnableYoutubeWs(e)
     fun updateEnableIpv6(e: Boolean) = settingsManager.updateEnableIpv6(e)
     fun updateDnsServer(d: String) = settingsManager.updateDnsServer(d)
     fun toggleAllowedApp(p: String) = settingsManager.toggleAllowedApp(p)

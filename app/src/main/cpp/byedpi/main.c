@@ -128,6 +128,14 @@ static const char help_text[] = {
 };
 
 
+enum {
+    OPT_WSSIZE = 1001,
+    OPT_WSSIZE_SCALE,
+    OPT_WSSIZE_RETRY,
+    OPT_WSSIZE_COMPENSATE,
+    OPT_WSSIZE_CUTOFF
+};
+
 const struct option options[] = {
     #ifdef DAEMON
     {"daemon",        0, 0, 'D'},
@@ -195,6 +203,11 @@ const struct option options[] = {
     {"connect-to",    1, 0, 'C'}, //
     {"comment",       1, 0, '#'}, //
     {"cache-merge",   1, 0, '/'},
+    {"wssize",            1, 0, OPT_WSSIZE},
+    {"wssize-scale",      1, 0, OPT_WSSIZE_SCALE},
+    {"wssize-retry",      0, 0, OPT_WSSIZE_RETRY},
+    {"wssize-compensate", 0, 0, OPT_WSSIZE_COMPENSATE},
+    {"wssize-cutoff",     1, 0, OPT_WSSIZE_CUTOFF},
     {0}
 };
     
@@ -1232,6 +1245,38 @@ int parse_args(int argc, char **argv)
             
         case 'J':
             params.block_quic = 1;
+            break;
+
+        case OPT_WSSIZE:
+            val = strtol(optarg, &end, 0);
+            if (val <= 0 || val > 65535 || *end)
+                invalid = 1;
+            else
+                dp->wssize = (int)val;
+            break;
+
+        case OPT_WSSIZE_SCALE:
+            val = strtol(optarg, &end, 0);
+            if (val < 0 || val > 14 || *end)
+                invalid = 1;
+            else
+                dp->wssize_scale = (int)val;
+            break;
+
+        case OPT_WSSIZE_RETRY:
+            dp->wssize_retry = 1;
+            break;
+
+        case OPT_WSSIZE_COMPENSATE:
+            dp->wssize_compensate = 1;
+            break;
+
+        case OPT_WSSIZE_CUTOFF:
+            val = strtol(optarg, &end, 0);
+            if (val < 0 || *end)
+                invalid = 1;
+            else
+                dp->wssize_cutoff = (int)val;
             break;
 
         case 'V':

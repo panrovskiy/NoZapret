@@ -464,10 +464,12 @@
     <string name="notification_update_available_title">New Update Available</string>
     <string name="notification_update_available_text">Version %1$s is available. Tap to open update details.</string>
     <string name="notification_batch_testing_complete_title">Test Completed</string>
-    <string name="notification_batch_testing_complete_text">All strategy tests finished. %1$d/%2$d succeeded.</string>
+    <string name="notification_batch_testing_complete_text">All strategy tests completed.</string>
 
     <!-- DNS Selector UI -->
     <string name="btn_refresh_pings">Refresh Pings</string>
     <string name="label_dns_selector_custom">Custom (Enter or Paste)</string>
     <string name="label_dns_placeholder">IP, DoH, DoT, or DoQ address</string>
+    <string name="label_youtube_ws_setting">YouTube WS (TCP Window Management)</string>
+    <string name="supporting_youtube_ws_setting">Apply TCP window size restriction, retry, and compensation for YouTube WS strategies</string>
 </resources>

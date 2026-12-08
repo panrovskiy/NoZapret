@@ -464,10 +464,12 @@
     <string name="notification_update_available_title">Жаңа жаңарту қолжетімді</string>
     <string name="notification_update_available_text">%1$s нұсқасы қолжетімді. Ашу үшін басыңыз.</string>
     <string name="notification_batch_testing_complete_title">Тексеру аяқталды</string>
-    <string name="notification_batch_testing_complete_text">Барлық стратегия тестілері орындалды. Сәтті: %1$d/%2$d.</string>
+    <string name="notification_batch_testing_complete_text">Барлық стратегия тестілері орындалды.</string>
 
     <!-- DNS Selector UI -->
     <string name="btn_refresh_pings">Пингті жаңарту</string>
     <string name="label_dns_selector_custom">Жеке (Енгізу немесе қою)</string>
     <string name="label_dns_placeholder">IP, DoH, DoT немесе DoQ мекенжайы</string>
+    <string name="label_youtube_ws_setting">YouTube WS (TCP терезесін басқару)</string>
+    <string name="supporting_youtube_ws_setting">YouTube WS стратегиялары үшін TCP терезе мөлшерін шектеуді, қайталауды және өтемақыны қолдану</string>
 </resources>

@@ -655,6 +655,35 @@ int connect_hook(struct poolhd *pool, struct eval *val,
 }
 
 
+static void apply_wssize(int fd, struct desync_params *dp, struct eval *val)
+{
+    if (!dp || dp->wssize <= 0 || fd < 0) return;
+    int target_win = dp->wssize;
+    if (dp->wssize_scale > 0 && dp->wssize_scale <= 14) {
+        target_win = target_win << dp->wssize_scale;
+    }
+    #ifdef __linux__
+    setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &target_win, sizeof(target_win));
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &target_win, sizeof(target_win));
+    #endif
+    if (val) {
+        val->wssize_rounds++;
+        LOG(LOG_S, "wssize applied: fd=%d, window=%d, round=%d\n", fd, target_win, val->wssize_rounds);
+    }
+}
+
+static void compensate_wssize(int fd, struct desync_params *dp, struct eval *val)
+{
+    if (!dp || !val || !dp->wssize_compensate || val->wssize_compensated || fd < 0) return;
+    int full_win = params.bfsize ? (int)params.bfsize : 262144;
+    #ifdef __linux__
+    setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &full_win, sizeof(full_win));
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &full_win, sizeof(full_win));
+    #endif
+    val->wssize_compensated = true;
+    LOG(LOG_S, "wssize compensated instantly: fd=%d, restored window=%d\n", fd, full_win);
+}
+
 static int setup_conn(struct eval *client, const char *buffer, ssize_t n)
 {
     struct desync_params *dp = find_dp(client, buffer, n, &client->pair->addr);
@@ -664,7 +693,10 @@ static int setup_conn(struct eval *client, const char *buffer, ssize_t n)
     save_hostname(client, buffer, n);
     client->mark = is_tls_chello(buffer, n);
     client->dp = dp;
-    
+
+    apply_wssize(client->pair->fd, dp, client->pair);
+    apply_wssize(client->fd, dp, client);
+
     if (params.timeout 
             && set_timeout(client->pair->fd, params.timeout)) {
         return -1;
@@ -692,6 +724,13 @@ static int handle_err(struct poolhd *pool, struct eval *val, int e)
         case ECONNREFUSED:
         case ETIMEDOUT: 
         case EHOSTUNREACH:
+            if (val && val->pair && val->pair->dp && val->pair->dp->wssize_retry) {
+                int max_retries = val->pair->dp->wssize_retry_max ? val->pair->dp->wssize_retry_max : 3;
+                if (val->wssize_retries < max_retries) {
+                    val->wssize_retries++;
+                    LOG(LOG_S, "wssize retry attempt %d/%d for fd=%d\n", val->wssize_retries, max_retries, val->fd);
+                }
+            }
             if (val->flag == FLAG_CONN)
                 return on_torst(pool, val);
             else
@@ -715,6 +754,7 @@ ssize_t tcp_send_hook(struct poolhd *pool,
                 && setup_conn(client, buff->data, *n) < 0) {
             return -1;
         }
+
         int r = client->round_count;
         if (!check_round(client->dp->rounds, r)) {
             skip = 1;
@@ -723,11 +763,19 @@ ssize_t tcp_send_hook(struct poolhd *pool,
             LOG(LOG_S, "desync TCP: group=%d, round=%d, fd=%d\n", client->dp->id, r, remote->fd);
             sn = desync(pool, remote, buff, n, wait);
         }
+
+        if (sn > 0) {
+            compensate_wssize(remote->fd, client->dp, remote);
+            compensate_wssize(client->fd, client->dp, client);
+        }
     }
     if (skip) {
         sn = send(remote->fd, buff->data + off, *n - off, 0);
         if (sn < 0 && get_e() == EAGAIN) {
             return 0;
+        }
+        if (sn > 0 && remote->pair && remote->pair->dp) {
+            compensate_wssize(remote->fd, remote->pair->dp, remote);
         }
     }
     if (sn < 0) {

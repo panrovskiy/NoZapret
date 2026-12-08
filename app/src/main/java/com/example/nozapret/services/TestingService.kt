@@ -141,7 +141,9 @@ class TestingService : Service() {
                         }
                         isRunning = false
                         _statusFlow.value = finalStatus.copy(isRunning = false)
-                        stopForeground(STOP_FOREGROUND_DETACH)
+                        val manager = getSystemService(NotificationManager::class.java)
+                        manager.cancel(2)
+                        stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
                 }
@@ -199,7 +201,9 @@ class TestingService : Service() {
                         }
                         isRunning = false
                         _statusFlow.value = finalStatus.copy(isRunning = false)
-                        stopForeground(STOP_FOREGROUND_DETACH)
+                        val manager = getSystemService(NotificationManager::class.java)
+                        manager.cancel(2)
+                        stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
                 }
@@ -317,7 +321,7 @@ class TestingService : Service() {
         }
         val pendingIntent = PendingIntent.getActivity(this, 1003, intent, PendingIntent.FLAG_IMMUTABLE)
 
-        val content = getString(R.string.notification_batch_testing_complete_text, success, total)
+        val content = getString(R.string.notification_batch_testing_complete_text)
         val notification = NotificationCompat.Builder(this, "testing_complete_channel")
             .setContentTitle(getString(R.string.notification_batch_testing_complete_title))
             .setContentText(content)
@@ -328,6 +332,7 @@ class TestingService : Service() {
             .build()
         
         val manager = getSystemService(NotificationManager::class.java)
+        manager.cancel(2)
         manager.notify(3, notification)
     }
 
