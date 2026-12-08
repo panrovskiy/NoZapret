@@ -129,11 +129,11 @@ static const char help_text[] = {
 
 
 enum {
-    OPT_WSSIZE = 1001,
-    OPT_WSSIZE_SCALE,
-    OPT_WSSIZE_RETRY,
-    OPT_WSSIZE_COMPENSATE,
-    OPT_WSSIZE_CUTOFF
+    OPT_WSSIZE = 1,
+    OPT_WSSIZE_SCALE = 2,
+    OPT_WSSIZE_RETRY = 3,
+    OPT_WSSIZE_COMPENSATE = 4,
+    OPT_WSSIZE_CUTOFF = 5
 };
 
 const struct option options[] = {

@@ -471,5 +471,5 @@
     <string name="label_dns_selector_custom">Custom (Enter or Paste)</string>
     <string name="label_dns_placeholder">IP, DoH, DoT, or DoQ address</string>
     <string name="label_youtube_ws_setting">YouTube WS (TCP Window Management)</string>
-    <string name="supporting_youtube_ws_setting">Apply TCP window size restriction, retry, and compensation for YouTube WS strategies</string>
+    <string name="supporting_youtube_ws_setting">Apply TCP window size restriction, retry, and compensation for all strategies</string>
 </resources>

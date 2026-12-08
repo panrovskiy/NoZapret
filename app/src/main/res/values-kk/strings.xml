@@ -471,5 +471,5 @@
     <string name="label_dns_selector_custom">Жеке (Енгізу немесе қою)</string>
     <string name="label_dns_placeholder">IP, DoH, DoT немесе DoQ мекенжайы</string>
     <string name="label_youtube_ws_setting">YouTube WS (TCP терезесін басқару)</string>
-    <string name="supporting_youtube_ws_setting">YouTube WS стратегиялары үшін TCP терезе мөлшерін шектеуді, қайталауды және өтемақыны қолдану</string>
+    <string name="supporting_youtube_ws_setting">Барлық стратегиялар үшін TCP терезе мөлшерін шектеуді, қайталауды және өтемақыны қолдану</string>
 </resources>

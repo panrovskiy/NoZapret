@@ -163,8 +163,6 @@ class StrategyTester(private val application: Application) {
             finalArgs.add("--hosts")
             finalArgs.add(hostlistFile.absolutePath)
             finalArgs.addAll(strategyArgs)
-            finalArgs.add("-P")
-            finalArgs.add("protect")
 
             AppLogger.d("TEST", "[PERF] Starting test proxy for $strategyName")
             
