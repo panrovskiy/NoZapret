@@ -224,21 +224,36 @@ class DpiVpnService : VpnService() {
             try {
                 val arr = JSONArray(customStrategiesJson)
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val strat = Config.CustomStrategy(
-                        id = if (obj.has("id")) obj.getString("id") else "",
-                        name = if (obj.has("name")) obj.getString("name") else "",
-                        description = if (obj.has("description")) obj.getString("description") else "",
-                        backend = if (obj.has("backend")) obj.getString("backend") else "ByeDPI",
-                        userArgs = if (obj.has("userArgs")) obj.getString("userArgs") else "",
-                        fakeSni = if (obj.has("fakeSni")) obj.getString("fakeSni") else null,
-                        customDns = if (obj.has("customDns")) obj.getString("customDns") else null,
-                        category = if (obj.has("category")) obj.getString("category") else "User Custom"
-                    )
-                    parsedCustomStrategies.add(strat)
-                    if (strat.name == lastStrategy && !strat.customDns.isNullOrBlank()) {
-                        customDnsOverride = strat.customDns.trim()
-                    }
+                    try {
+                        val obj = arr.getJSONObject(i)
+                        val id = obj.optString("id", "")
+                        val name = obj.optString("name", "")
+                        val description = obj.optString("description", "")
+                        val backend = obj.optString("backend", "ByeDPI")
+                        val userArgs = obj.optString("userArgs", "")
+                        val fakeSni = if (!obj.isNull("fakeSni")) obj.optString("fakeSni", "").trim().ifEmpty { null } else null
+                        val customDns = if (!obj.isNull("customDns")) obj.optString("customDns", "").trim().ifEmpty { null } else null
+                        val category = obj.optString("category", "User Custom")
+                        val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+
+                        val strat = Config.CustomStrategy(
+                            id = id,
+                            name = name,
+                            description = description,
+                            backend = backend,
+                            userArgs = userArgs,
+                            fakeSni = fakeSni,
+                            customDns = customDns,
+                            category = category,
+                            createdAt = createdAt,
+                            updatedAt = updatedAt
+                        )
+                        parsedCustomStrategies.add(strat)
+                        if (strat.name == lastStrategy && !strat.customDns.isNullOrBlank()) {
+                            customDnsOverride = strat.customDns.trim()
+                        }
+                    } catch (_: Exception) {}
                 }
             } catch (_: Exception) {}
         }

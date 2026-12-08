@@ -521,4 +521,103 @@ class StrategyTestRegressionTest {
         assertFalse(isNoZapretLog(systemNoiseLog1))
         assertFalse(isNoZapretLog(systemNoiseLog2))
     }
+
+    @Test
+    fun testCustomStrategyTestingArgResolutionWithUserArgs() {
+        val customStrat = Config.CustomStrategy(
+            id = "c_1",
+            name = "My Custom Split",
+            userArgs = "--split 2 --disorder 1",
+            fakeSni = null
+        )
+        val args = Config.getStrategyArgs("My Custom Split", customStrategies = listOf(customStrat))
+        assertTrue(args.contains("--split"))
+        assertTrue(args.contains("2"))
+        assertTrue(args.contains("--disorder"))
+        assertTrue(args.contains("1"))
+        assertFalse(args.contains("-n"))
+    }
+
+    @Test
+    fun testCustomStrategyWithExplicitFakeSni() {
+        val customStrat = Config.CustomStrategy(
+            id = "c_2",
+            name = "My Custom Fake",
+            userArgs = "--split 1",
+            fakeSni = "yandex.ru"
+        )
+        val args = Config.getStrategyArgs("My Custom Fake", customStrategies = listOf(customStrat))
+        assertTrue(args.contains("-f"))
+        assertTrue(args.contains("-n"))
+        assertTrue(args.contains("yandex.ru"))
+    }
+
+    @Test
+    fun testCustomStrategyWithUserArgsFakeSni() {
+        val customStrat = Config.CustomStrategy(
+            id = "c_3",
+            name = "User Specified SNI",
+            userArgs = "-f 1 -n google.com --split 2",
+            fakeSni = null
+        )
+        val args = Config.getStrategyArgs("User Specified SNI", customStrategies = listOf(customStrat))
+        assertTrue(args.contains("-f"))
+        assertTrue(args.contains("-n"))
+        assertTrue(args.contains("google.com"))
+    }
+
+    @Test
+    fun testCustomStrategyValidationRejectsInvalidArgs() {
+        val missingSplitVal = Config.parseCustomArgs("--split")
+        val res1 = Config.validateStrategyArgs(missingSplitVal)
+        assertTrue(res1.isFailure)
+
+        val missingShortOptVal = Config.parseCustomArgs("-s")
+        val res2 = Config.validateStrategyArgs(missingShortOptVal)
+        assertTrue(res2.isFailure)
+    }
+
+    @Test
+    fun testCustomStrategyValidationRejectsUnknownOption() {
+        val unknownOpt = Config.parseCustomArgs("--nonexistent-byedpi-flag 123")
+        val res = Config.validateStrategyArgs(unknownOpt)
+        assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun testCustomStrategyParseWithWhitespaceAndTabs() {
+        val raw = "--split\t2 \n --disorder\r1 \"quoted arg with spaces\""
+        val parsed = Config.parseCustomArgs(raw)
+        assertEquals(5, parsed.size)
+        assertEquals("--split", parsed[0])
+        assertEquals("2", parsed[1])
+        assertEquals("--disorder", parsed[2])
+        assertEquals("1", parsed[3])
+        assertEquals("quoted arg with spaces", parsed[4])
+    }
+
+    @Test
+    fun testCustomStrategyJsonWithNullFields() {
+        val strat1 = Config.CustomStrategy(
+            id = "1",
+            name = "Strat 1",
+            userArgs = "--split 1",
+            fakeSni = null,
+            customDns = null
+        )
+        val args1 = Config.getStrategyArgs("Strat 1", customStrategies = listOf(strat1))
+        assertTrue(args1.contains("--split"))
+        assertFalse(args1.contains("-n"))
+
+        val strat2 = Config.CustomStrategy(
+            id = "2",
+            name = "Strat 2",
+            userArgs = "--disorder 1",
+            fakeSni = "vk.ru",
+            customDns = "8.8.8.8"
+        )
+        val args2 = Config.getStrategyArgs("Strat 2", customStrategies = listOf(strat2))
+        assertTrue(args2.contains("--disorder"))
+        assertTrue(args2.contains("vk.ru"))
+    }
 }

@@ -237,8 +237,10 @@ class TestingService : Service() {
                     jobToCancel.cancel()
                     jobToCancel.join()
                 }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (currentTestJob == null && !isRunning) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
         }
     }

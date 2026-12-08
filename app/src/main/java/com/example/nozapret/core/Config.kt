@@ -292,18 +292,45 @@ object Config {
             supportsFakeSni(name) && !activeFakeSni.isNullOrBlank()
         }
 
+        // Clean up dangling -n or --fake-sni flags if value is missing
+        val cleanedList = mutableListOf<String>()
+        var idx = 0
+        while (idx < argsList.size) {
+            val a = argsList[idx]
+            if (a == "--fake-sni" || a == "-n") {
+                if (idx + 1 < argsList.size && !argsList[idx + 1].startsWith("-")) {
+                    cleanedList.add(a)
+                    cleanedList.add(argsList[idx + 1])
+                    idx += 2
+                    continue
+                } else {
+                    // Skip dangling option without value
+                    idx++
+                    continue
+                }
+            }
+            cleanedList.add(a)
+            idx++
+        }
+        argsList.clear()
+        argsList.addAll(cleanedList)
+
         if (shouldApplyFakeSni && !activeFakeSni.isNullOrBlank()) {
             val resultList = mutableListOf<String>()
             var i = 0
             var hasFake = false
+            var hasFakeSni = false
             while (i < argsList.size) {
                 val arg = argsList[i]
                 if (arg == "--fake" || arg == "-f" || arg.startsWith("-f")) {
                     hasFake = true
                     resultList.add(arg)
                 } else if (arg == "--fake-sni" || arg == "-n") {
+                    hasFakeSni = true
+                    resultList.add(arg)
                     if (i + 1 < argsList.size && !argsList[i + 1].startsWith("-")) {
                         i++
+                        resultList.add(activeFakeSni)
                     }
                 } else {
                     resultList.add(arg)
@@ -314,22 +341,9 @@ object Config {
                 resultList.add(0, "1")
                 resultList.add(0, "-f")
             }
-            resultList.add("-n")
-            resultList.add(activeFakeSni)
-            return resultList.toTypedArray()
-        } else if (isCustom && activeFakeSni.isNullOrBlank()) {
-            val resultList = mutableListOf<String>()
-            var i = 0
-            while (i < argsList.size) {
-                val arg = argsList[i]
-                if (arg == "--fake-sni" || arg == "-n") {
-                    if (i + 1 < argsList.size && !argsList[i + 1].startsWith("-")) {
-                        i++
-                    }
-                } else {
-                    resultList.add(arg)
-                }
-                i++
+            if (!hasFakeSni) {
+                resultList.add("-n")
+                resultList.add(activeFakeSni)
             }
             return resultList.toTypedArray()
         }
@@ -414,25 +428,95 @@ object Config {
 
     fun validateStrategyArgs(args: Array<String>): Result<Unit> {
         if (args.isEmpty()) return Result.success(Unit)
-        
+
+        val valueOptions = setOf(
+            "-i", "--ip",
+            "-p", "--port",
+            "-w", "--pidfile",
+            "-I", "--conn-ip",
+            "-b", "--buf-size",
+            "-c", "--max-conn",
+            "-x", "--debug",
+            "-y", "--cache-file",
+            "-u", "--cache-ttl",
+            "-K", "--proto",
+            "-H", "--hosts",
+            "-j", "--ipset",
+            "-V", "--pf",
+            "-R", "--round",
+            "-s", "--split",
+            "-d", "--disorder",
+            "-o", "--oob",
+            "-q", "--disoob",
+            "-f", "--fake",
+            "-n", "--fake-sni",
+            "-t", "--ttl",
+            "-O", "--fake-offset",
+            "-l", "--fake-data",
+            "-Q", "--fake-tls-mod",
+            "-e", "--oob-data",
+            "-M", "--mod-http",
+            "-r", "--tlsrec",
+            "-m", "--tlsminor",
+            "-a", "--udp-fake",
+            "-g", "--def-ttl",
+            "-W", "--await-int",
+            "-P", "--protect-path",
+            "-C", "--connect-to",
+            "-A", "--auto",
+            "-L", "--auto-mode",
+            "-T", "--timeout",
+            "-B", "--copy",
+            "--wssize",
+            "--wssize-scale",
+            "--wssize-cutoff"
+        )
+
+        val flagOptions = setOf(
+            "-N", "--no-domain",
+            "-X", "--no-ipv6",
+            "-U", "--no-udp",
+            "-E", "--transparent",
+            "-D", "--daemon",
+            "-h", "--help",
+            "-v", "--version",
+            "-F", "--tfo",
+            "-S", "--md5sig",
+            "-J", "--block-quic",
+            "-Y", "--drop-sack",
+            "-Z", "--wait-send",
+            "--wssize-retry",
+            "--wssize-compensate"
+        )
+
         var i = 0
         while (i < args.size) {
             val arg = args[i]
             if (arg.startsWith("-")) {
-                // Basic check: if it's an option that requires a value, check if next exists and is not an option
-                val needsValue = listOf(
-                    "--split", "--disorder", "--oob", "--tlsrec", 
-                    "--fake-sni", "--fake-tls-mod", "--udp-fake", 
-                    "--await-int", "--auto", "--mod-http", "--hosts",
-                    "-p", "-i", "-x", "-A", "-P"
-                ).contains(arg)
-                
-                if (needsValue) {
-                    if (i + 1 >= args.size || args[i+1].startsWith("-")) {
+                if (flagOptions.contains(arg) || arg.startsWith("-Ar") || arg.startsWith("-At") || arg.startsWith("-As") || arg.startsWith("-An") || arg.startsWith("-Ac") || arg.startsWith("-#") || arg.startsWith("-/")) {
+                    i++
+                    continue
+                }
+
+                // Check attached options like -s1, -o1, -d1, -a5, -f1, -s1+s
+                val isAttached = valueOptions.any { opt ->
+                    opt.startsWith("-") && !opt.startsWith("--") && arg.startsWith(opt) && arg.length > opt.length
+                }
+
+                if (isAttached) {
+                    i++
+                    continue
+                }
+
+                if (valueOptions.contains(arg)) {
+                    if (i + 1 >= args.size || args[i + 1].startsWith("-")) {
                         return Result.failure(IllegalArgumentException("Argument $arg requires a value"))
                     }
-                    i++
+                    i += 2
+                    continue
                 }
+
+                return Result.failure(IllegalArgumentException("Unknown or unsupported strategy argument: $arg"))
             }
             i++
         }
@@ -473,18 +557,26 @@ object Config {
         val result = mutableListOf<String>()
         val current = StringBuilder()
         var inQuotes = false
+        var quoteChar = '\u0000'
         var i = 0
         while (i < args.length) {
-            when (val c = args[i]) {
-                '\"' -> inQuotes = !inQuotes
-                ' ' -> {
-                    if (!inQuotes) {
-                        if (current.isNotEmpty()) {
-                            result.add(current.toString())
-                            current.setLength(0)
-                        }
+            val c = args[i]
+            when {
+                c == '\"' || c == '\'' -> {
+                    if (inQuotes && c == quoteChar) {
+                        inQuotes = false
+                        quoteChar = '\u0000'
+                    } else if (!inQuotes) {
+                        inQuotes = true
+                        quoteChar = c
                     } else {
                         current.append(c)
+                    }
+                }
+                (c == ' ' || c == '\t' || c == '\n' || c == '\r') && !inQuotes -> {
+                    if (current.isNotEmpty()) {
+                        result.add(current.toString())
+                        current.setLength(0)
                     }
                 }
                 else -> current.append(c)

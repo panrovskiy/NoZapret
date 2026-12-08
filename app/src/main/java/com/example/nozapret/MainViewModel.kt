@@ -505,7 +505,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         
-        stopAllTests()
         if (bypassedSites.isEmpty()) {
             viewModelScope.launch {
                 snackbarHostState.showSnackbar(getApplication<Application>().getString(R.string.error_no_sites_testing))

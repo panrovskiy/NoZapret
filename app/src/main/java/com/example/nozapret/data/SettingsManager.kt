@@ -142,21 +142,25 @@ class SettingsManager(private val application: Application, private val scope: C
                     val array = JSONArray(customStratsJsonStr)
                     customStrategies.clear()
                     for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        customStrategies.add(
-                            Config.CustomStrategy(
-                                id = obj.optString("id", UUID.randomUUID().toString()),
-                                name = obj.optString("name", "Custom Strategy"),
-                                description = obj.optString("description", ""),
-                                backend = obj.optString("backend", "ByeDPI"),
-                                userArgs = obj.optString("userArgs", ""),
-                                fakeSni = if (obj.has("fakeSni") && obj.getString("fakeSni").isNotBlank()) obj.getString("fakeSni") else null,
-                                customDns = if (obj.has("customDns") && obj.getString("customDns").isNotBlank()) obj.getString("customDns") else null,
-                                category = obj.optString("category", "User Custom"),
-                                createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                        try {
+                            val obj = array.getJSONObject(i)
+                            val fakeSniVal = if (!obj.isNull("fakeSni")) obj.optString("fakeSni", "").trim().ifEmpty { null } else null
+                            val customDnsVal = if (!obj.isNull("customDns")) obj.optString("customDns", "").trim().ifEmpty { null } else null
+                            customStrategies.add(
+                                Config.CustomStrategy(
+                                    id = obj.optString("id", UUID.randomUUID().toString()),
+                                    name = obj.optString("name", "Custom Strategy"),
+                                    description = obj.optString("description", ""),
+                                    backend = obj.optString("backend", "ByeDPI"),
+                                    userArgs = obj.optString("userArgs", ""),
+                                    fakeSni = fakeSniVal,
+                                    customDns = customDnsVal,
+                                    category = obj.optString("category", "User Custom"),
+                                    createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                                    updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                                )
                             )
-                        )
+                        } catch (_: Exception) {}
                     }
                 } catch (_: Exception) {}
             }
