@@ -133,7 +133,7 @@ class StrategyTester(private val application: Application) {
             } catch (_: Exception) {}
         }
 
-        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: false
+        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: true
 
         val strategyArgs = try {
             Config.getStrategyArgs(strategyName, customArgs, resolvedFakeSni, enableQuic, parsedCustomStrats, enableYoutubeWs)

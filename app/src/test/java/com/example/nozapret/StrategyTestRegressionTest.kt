@@ -620,4 +620,49 @@ class StrategyTestRegressionTest {
         assertTrue(args2.contains("--disorder"))
         assertTrue(args2.contains("vk.ru"))
     }
+
+    @Test
+    fun testWssizeAppliesToAllStrategiesWhenEnabled() {
+        val ytArgs = Config.getStrategyArgs("YouTube WS", enableYoutubeWs = true)
+        assertTrue("YouTube WS strategy must preserve --wssize when enabled", ytArgs.contains("--wssize"))
+        assertTrue("YouTube WS strategy must preserve --wssize-compensate when enabled", ytArgs.contains("--wssize-compensate"))
+
+        val autoArgs = Config.getStrategyArgs("Auto (Recommended)", enableYoutubeWs = true)
+        assertTrue("Auto strategy must have --wssize injected when YouTube WS setting is enabled", autoArgs.contains("--wssize"))
+        assertTrue("Auto strategy must have --wssize-compensate injected when YouTube WS setting is enabled", autoArgs.contains("--wssize-compensate"))
+
+        val modernArgs = Config.getStrategyArgs("Modern Ultra", enableYoutubeWs = true)
+        assertTrue("Modern Ultra strategy must have --wssize injected when YouTube WS setting is enabled", modernArgs.contains("--wssize"))
+        assertTrue("Modern Ultra strategy must have --wssize-compensate injected when YouTube WS setting is enabled", modernArgs.contains("--wssize-compensate"))
+    }
+
+    @Test
+    fun testWssizeDisabling() {
+        val ytArgsDisabled = Config.getStrategyArgs("YouTube WS", enableYoutubeWs = false)
+        assertFalse("Disabling WSSIZE setting must strip --wssize", ytArgsDisabled.contains("--wssize"))
+        assertFalse("Disabling WSSIZE setting must strip --wssize-compensate", ytArgsDisabled.contains("--wssize-compensate"))
+
+        val customWssizeDisabled = Config.getStrategyArgs("Custom", "--wssize 2 --wssize-compensate", enableYoutubeWs = false)
+        assertFalse("Disabling WSSIZE setting must strip --wssize from custom args", customWssizeDisabled.contains("--wssize"))
+        assertFalse("Disabling WSSIZE setting must strip --wssize-compensate from custom args", customWssizeDisabled.contains("--wssize-compensate"))
+    }
+
+    @Test
+    fun testStrategyWssizeToggleForOtherStrategies() {
+        val autoEnabled = Config.getStrategyArgs("Auto (Recommended)", enableYoutubeWs = true)
+        assertTrue(autoEnabled.contains("--wssize"))
+        assertTrue(autoEnabled.contains("--wssize-compensate"))
+
+        val autoDisabled = Config.getStrategyArgs("Auto (Recommended)", enableYoutubeWs = false)
+        assertFalse(autoDisabled.contains("--wssize"))
+        assertFalse(autoDisabled.contains("--wssize-compensate"))
+    }
+
+    @Test
+    fun testTimeoutArgValidation() {
+        val timeoutArgs = arrayOf("-T", "10", "--split", "2")
+        val validation = Config.validateStrategyArgs(timeoutArgs)
+        assertTrue("Strategy validation must accept -T option", validation.isSuccess)
+    }
 }
+

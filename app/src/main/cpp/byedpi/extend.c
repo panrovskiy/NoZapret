@@ -663,8 +663,9 @@ static void apply_wssize(int fd, struct desync_params *dp, struct eval *val)
         target_win = target_win << dp->wssize_scale;
     }
     #ifdef __linux__
-    setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &target_win, sizeof(target_win));
-    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &target_win, sizeof(target_win));
+    if (setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &target_win, sizeof(target_win)) < 0) {
+        uniperror("setsockopt TCP_WINDOW_CLAMP");
+    }
     #endif
     if (val) {
         val->wssize_rounds++;
@@ -672,16 +673,26 @@ static void apply_wssize(int fd, struct desync_params *dp, struct eval *val)
     }
 }
 
-static void compensate_wssize(int fd, struct desync_params *dp, struct eval *val)
+static void compensate_wssize_outbound(struct eval *val)
 {
-    if (!dp || !val || !dp->wssize_compensate || val->wssize_compensated || fd < 0) return;
-    int full_win = params.bfsize ? (int)params.bfsize : 262144;
+    if (!val) return;
+    struct eval *outbound = (val->flag == FLAG_CONN) ? val :
+                            ((val->pair && val->pair->flag == FLAG_CONN) ? val->pair : NULL);
+    if (!outbound || outbound->fd < 0 || outbound->wssize_compensated) return;
+
+    struct eval *client = outbound->pair;
+    struct desync_params *dp = client ? client->dp : NULL;
+    if (!dp || !dp->wssize_compensate) return;
+
+    int full_win = 16777216; // 16 MB max TCP window clamp (restores full TCP window scaling auto-tuning)
     #ifdef __linux__
-    setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &full_win, sizeof(full_win));
-    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &full_win, sizeof(full_win));
+    if (setsockopt(outbound->fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &full_win, sizeof(full_win)) < 0) {
+        uniperror("setsockopt TCP_WINDOW_CLAMP");
+    }
     #endif
-    val->wssize_compensated = true;
-    LOG(LOG_S, "wssize compensated instantly: fd=%d, restored window=%d\n", fd, full_win);
+    outbound->wssize_compensated = true;
+    LOG(LOG_S, "wssize compensated: outbound_fd=%d, restored window=%d, recv_count=%ld\n",
+        outbound->fd, full_win, (long)outbound->recv_count);
 }
 
 static int setup_conn(struct eval *client, const char *buffer, ssize_t n)
@@ -695,7 +706,6 @@ static int setup_conn(struct eval *client, const char *buffer, ssize_t n)
     client->dp = dp;
 
     apply_wssize(client->pair->fd, dp, client->pair);
-    apply_wssize(client->fd, dp, client);
 
     if (params.timeout 
             && set_timeout(client->pair->fd, params.timeout)) {
@@ -763,10 +773,8 @@ ssize_t tcp_send_hook(struct poolhd *pool,
             LOG(LOG_S, "desync TCP: group=%d, round=%d, fd=%d\n", client->dp->id, r, remote->fd);
             sn = desync(pool, remote, buff, n, wait);
         }
-
         if (sn > 0) {
-            compensate_wssize(remote->fd, client->dp, remote);
-            compensate_wssize(client->fd, client->dp, client);
+            compensate_wssize_outbound(remote);
         }
     }
     if (skip) {
@@ -774,8 +782,8 @@ ssize_t tcp_send_hook(struct poolhd *pool,
         if (sn < 0 && get_e() == EAGAIN) {
             return 0;
         }
-        if (sn > 0 && remote->pair && remote->pair->dp) {
-            compensate_wssize(remote->fd, remote->pair->dp, remote);
+        if (sn > 0) {
+            compensate_wssize_outbound(remote);
         }
     }
     if (sn < 0) {
@@ -802,7 +810,7 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
         return handle_err(pool, val, get_e());
     }
     val->recv_count += n;
-    
+
     if (val->round_sent == 0) {
         val->round_count++;
         if (val->pair) {

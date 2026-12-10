@@ -141,9 +141,9 @@ fun CustomStrategyEditorDialog(
 
                     val trimmedDns = customDns.trim()
                     if (trimmedDns.isNotEmpty()) {
-                        val dnsValidation = Config.validateIpAddress(trimmedDns)
+                        val dnsValidation = Config.parseDnsEndpoint(trimmedDns)
                         if (dnsValidation.isFailure) {
-                            errorMessage = "Invalid Custom DNS IP address format"
+                            errorMessage = "Invalid Custom DNS format (supports IP, DoT, DoQ, DoH)"
                             return@Button
                         }
                     }

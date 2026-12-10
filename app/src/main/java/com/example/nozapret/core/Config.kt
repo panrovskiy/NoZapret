@@ -58,6 +58,8 @@ object Config {
         Strategy("youtube_ws_alt", "YouTube WS (ALT)", "Alternative WS multi-stage split desync strategy for YouTube.", "YouTube"),
         Strategy("youtube_ws_alt2", "YouTube WS (ALT 2)", "Alternative 2 WS multi-stage split desync strategy for YouTube.", "YouTube"),
         Strategy("youtube_ws_alt3", "YouTube WS (ALT 3)", "Alternative 3 WS multi-stage split desync strategy for YouTube.", "YouTube"),
+        Strategy("youtube_ws_alt4", "YouTube WS (ALT 4)", "Alternative 4 WS desync strategy for YouTube.", "YouTube"),
+        Strategy("youtube_ws_fake", "YouTube WS (FAKE)", "Advanced WS strategy combining Fake SNI and WS desync for YouTube.", "YouTube"),
         Strategy("youtube_light", "YouTube Light (Battery)", "Very light strategy that drains the battery less.", "YouTube"),
         Strategy("youtube_tls_split", "YouTube TLS Split", "Strategy using TLS record splitting and multi-stage disorder.", "YouTube"),
         Strategy("ru_discord_alt", "RU Discord (Alt)", "Alternative Discord bypass using fake SNI and auto-modes.", "Discord"),
@@ -96,6 +98,7 @@ object Config {
         val fakeSniStrategies = setOf(
             "Auto (Recommended)",
             "Modern Ultra",
+            "YouTube WS (FAKE)",
             "RU Universal (Powerful)",
             "RU Discord (Alt)",
             "Simple Fake",
@@ -137,7 +140,7 @@ object Config {
         fakeSni: String? = null,
         enableQuic: Boolean = true,
         customStrategies: List<CustomStrategy> = emptyList(),
-        enableYoutubeWs: Boolean = false
+        enableYoutubeWs: Boolean = true
     ): Array<String> {
         val customStrat = customStrategies.find { it.name == name || it.id == name }
         val effectiveCustomArgs = customStrat?.userArgs ?: customArgs
@@ -164,10 +167,12 @@ object Config {
                 "--udp-fake", "5",
                 "--block-quic"
             )
-            "YouTube WS" -> parseCustomArgs("-o1 -d1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s -a1 -Ar -s1+s -s7+s -s16+s -a1 --wssize 1 --wssize-retry --wssize-compensate --block-quic")
+            "YouTube WS" -> parseCustomArgs("-o1 -d1 -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s -a1 -Ar -s1+s -s7+s -s16+s -a1 --wssize 8 --wssize-retry --wssize-compensate --block-quic")
             "YouTube WS (ALT)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --wssize 2 --wssize-retry --wssize-compensate --block-quic")
             "YouTube WS (ALT 2)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s3+s -s5+s -s8+s -s12+s -s18+s -s26+s -a1 -Ar -s1+s -s5+s -s12+s -a1 --wssize 4 --wssize-retry --wssize-compensate --block-quic")
             "YouTube WS (ALT 3)" -> parseCustomArgs("-o1 -d1 -s1+s -s2+s -s4+s -s8+s -s12+s -s18+s -s24+s -s32+s -a1 -Ar -s1+s -s3+s -s8+s -s16+s -a1 --wssize 8 --wssize-retry --wssize-compensate --block-quic")
+            "YouTube WS (ALT 4)" -> parseCustomArgs("-o1 -r-6+se -s3+s --wssize 8 --wssize-retry --wssize-compensate --block-quic")
+            "YouTube WS (FAKE)" -> parseCustomArgs("-o1 -d1 -s1+s -s3+s -s6+s -s9+s -a1 -f1 -n google.com -Ar -s1+s -s7+s -s16+s -a1 --wssize 8 --wssize-retry --wssize-compensate --block-quic")
             "YouTube Light (Battery)" -> arrayOf(
                 "--tlsrec", "1+s",
                 "--split", "1",
@@ -247,14 +252,9 @@ object Config {
             argsList.removeAll { it == "--block-quic" }
         }
 
-        if (enableYoutubeWs) {
-            if (!argsList.contains("--wssize")) {
-                argsList.add("--wssize")
-                argsList.add("1")
-                argsList.add("--wssize-retry")
-                argsList.add("--wssize-compensate")
-            }
-        } else {
+        val hasWssizeInArgs = argsList.contains("--wssize") || argsList.contains("-w")
+
+        if (!enableYoutubeWs) {
             val filtered = mutableListOf<String>()
             var skipNext = false
             for (arg in argsList) {
@@ -273,6 +273,11 @@ object Config {
             }
             argsList.clear()
             argsList.addAll(filtered)
+        } else if (!hasWssizeInArgs) {
+            argsList.add("--wssize")
+            argsList.add("1")
+            argsList.add("--wssize-retry")
+            argsList.add("--wssize-compensate")
         }
 
         if (argsList.isEmpty() || (argsList.size == 1 && argsList[0] == "--block-quic")) {
@@ -634,7 +639,7 @@ object Config {
             "nhacmp3.com.vn", "video.google.com"
         ),
         "RU Services" to listOf(
-            "sferum.ru", "max.ru", "vk.com", "yandex.ru", "rutube.ru", "ok.ru"
+            "sferum.ru", "max.ru", "vk.ru", "yandex.ru", "rutube.ru", "ok.ru"
         )
     )
 }

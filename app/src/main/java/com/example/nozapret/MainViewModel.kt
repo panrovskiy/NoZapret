@@ -568,7 +568,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun useAsCustom(name: String) {
-        val args = Config.getStrategyArgs(name, customArgs, fakeSni = null, enableQuic = enableQuic).joinToString(" ")
+        val args = Config.getStrategyArgs(name, customArgs, fakeSni = null, enableQuic = enableQuic, enableYoutubeWs = enableYoutubeWs).joinToString(" ")
         updateCustomArgs(args)
         updateSelectedStrategy("Custom")
         viewModelScope.launch {
@@ -594,7 +594,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                     allTestsJob = launch {
                         VpnController.runWithVpnStopped(getApplication()) {
-                            val strategies = Config.STRATEGIES.map { it.first }
+                            val builtIn = Config.STRATEGIES.map { it.first }
+                            val custom = customStrategies.map { it.name }
+                            val strategies = (builtIn + custom).distinct()
                             val intent = Intent(getApplication(), TestingService::class.java).apply {
                                 action = TestingService.ACTION_START_TEST_BATCH
                                 putExtra(TestingService.EXTRA_STRATEGIES, ArrayList(strategies))
@@ -653,7 +655,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             updateManager.resetState()
             dataStoreManager.saveSetting(DataStoreManager.LAST_UPDATE_CHECK_TIME, System.currentTimeMillis())
 
-            val info = updateManager.checkForUpdates()
+            val info = updateManager.checkForUpdates(selectedLanguage)
             if (info != null) {
                 updateInfo = info
                 showUpdateDialog = true

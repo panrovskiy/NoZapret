@@ -474,7 +474,7 @@ int create_conn(struct poolhd *pool,
         return -1;
     }
     #ifdef __linux__
-    int syn_count = 1;
+    int syn_count = 3;
     if (setsockopt(sfd, IPPROTO_TCP,
             TCP_SYNCNT, (char *)&syn_count, sizeof(syn_count))) {
         uniperror("setsockopt TCP_SYNCNT");
@@ -783,6 +783,8 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
         return -1;
     }
     val->buff = buff;
+    int tunnel_loops = 0;
+    const int MAX_TUNNEL_LOOPS = 4; // Process at most 256KB per call to yield to epoll for fair queuing
     do {
         n = tcp_recv_hook(pool, val, buff);
         if (n == 0) break;
@@ -803,6 +805,20 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
                 uniperror("mod_etype");
                 return -1;
             }
+            return 0;
+        }
+        tunnel_loops++;
+        if (tunnel_loops >= MAX_TUNNEL_LOOPS && n == (ssize_t)buff->size) {
+            // Re-arm POLLIN on both sockets and yield event loop to process other ready sockets
+            if (mod_etype(pool, val, POLLIN) ||
+                    mod_etype(pool, pair, POLLIN)) {
+                uniperror("mod_etype");
+                return -1;
+            }
+            buff_push(pool, val->buff);
+            val->buff = 0;
+            remove_timer(pool, val);
+            remove_timer(pool, pair);
             return 0;
         }
     } while (n == (ssize_t )buff->size);

@@ -164,7 +164,51 @@ class UpdateManager(private val application: Application) {
         }
     }
 
-    suspend fun checkForUpdates(): MainViewModel.UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun translateChangelog(changelog: String, targetLang: String): String = withContext(Dispatchers.IO) {
+        if (changelog.isBlank()) return@withContext changelog
+        val lang = when (targetLang.lowercase(Locale.US)) {
+            "russian", "ru" -> "ru"
+            "ukrainian", "uk" -> "uk"
+            "kazakh", "kk" -> "kk"
+            "turkish", "tr" -> "tr"
+            "english", "en" -> "en"
+            "system" -> {
+                val sysLang = Locale.getDefault().language.lowercase(Locale.US)
+                if (sysLang in listOf("ru", "uk", "kk", "tr", "en")) sysLang else "en"
+            }
+            else -> Locale.getDefault().language.lowercase(Locale.US)
+        }
+
+        if (lang == "en") return@withContext changelog
+
+        try {
+            val encodedText = java.net.URLEncoder.encode(changelog, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$lang&dt=t&q=$encodedText"
+            val response = executeWithDualPath(url)
+            if (response.isSuccessful) {
+                val bodyStr = response.body.string()
+                if (bodyStr.isNotBlank()) {
+                    val jsonArray = org.json.JSONArray(bodyStr)
+                    val sentences = jsonArray.getJSONArray(0)
+                    val translated = StringBuilder()
+                    for (i in 0 until sentences.length()) {
+                        val sentence = sentences.getJSONArray(i)
+                        if (!sentence.isNull(0)) {
+                            translated.append(sentence.getString(0))
+                        }
+                    }
+                    if (translated.isNotBlank()) {
+                        return@withContext translated.toString()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.w("UPDATE", "[UPDATE] Failed to translate changelog to $lang: ${e.message}")
+        }
+        return@withContext changelog
+    }
+
+    suspend fun checkForUpdates(targetLang: String = "System"): MainViewModel.UpdateInfo? = withContext(Dispatchers.IO) {
         _updateState.value = UpdateState.CHECKING
         _updateError.value = null
         AppLogger.i("UPDATE", "[UPDATE] Checking for updates at: $GITHUB_API_URL")
@@ -194,7 +238,8 @@ class UpdateManager(private val application: Application) {
                         break
                     }
                 }
-                val changelog = json.optString("body", "")
+                val rawChangelog = json.optString("body", "")
+                val changelog = translateChangelog(rawChangelog, targetLang)
                 AppLogger.i("UPDATE", "[UPDATE] Update available! APK URL: $downloadUrl")
                 _updateState.value = UpdateState.UPDATE_AVAILABLE
                 val updateInfo = MainViewModel.UpdateInfo(latestVersion, downloadUrl, changelog)

@@ -50,19 +50,10 @@ fun LogViewer(
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Diagnostics, 1 = Raw Logs
     var searchQuery by remember { mutableStateOf("") }
-    var selectedLevelFilter by remember { mutableStateOf("ALL") }
 
-    val filteredLines = remember(logLines, searchQuery, selectedLevelFilter) {
+    val filteredLines = remember(logLines, searchQuery) {
         logLines.filter { line ->
-            val matchesLevel = when (selectedLevelFilter) {
-                "ERROR" -> line.contains(" E/") || line.contains("ERROR") || line.contains("FATAL")
-                "WARN" -> line.contains(" W/") || line.contains("WARN")
-                "INFO" -> line.contains(" I/") || line.contains("INFO")
-                "DEBUG" -> line.contains(" D/") || line.contains("DEBUG")
-                else -> true
-            }
-            val matchesQuery = searchQuery.isBlank() || line.contains(searchQuery.trim(), ignoreCase = true)
-            matchesLevel && matchesQuery
+            searchQuery.isBlank() || line.contains(searchQuery.trim(), ignoreCase = true)
         }
     }
 
@@ -291,18 +282,7 @@ fun LogViewer(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("ALL", "INFO", "WARN", "ERROR").forEach { level ->
-                        FilterChip(
-                            selected = selectedLevelFilter == level,
-                            onClick = { selectedLevelFilter = level },
-                            label = { Text(level) }
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Surface(
                     modifier = Modifier.weight(1f).fillMaxWidth(),

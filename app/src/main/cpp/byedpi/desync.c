@@ -651,7 +651,7 @@ ssize_t desync(struct poolhd *pool,
             lp += s;
         }
         
-        if (sock_has_notsent(sfd) 
+        if ((params.wait_send && sock_has_notsent(sfd))
                 || (params.wait_send 
                     && curr_part > part_skip)) {
             LOG(LOG_S, "sock_has_notsent\n");

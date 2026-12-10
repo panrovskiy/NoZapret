@@ -273,7 +273,7 @@ class DpiVpnService : VpnService() {
             } catch (_: Exception) {}
         }
         val fakeSniPool = prefs[DataStoreManager.FAKE_SNI_POOL]?.toList() ?: listOf("google.com", "yandex.ru")
-        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: false
+        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: true
 
         val resolvedFakeSni = Config.resolveFakeSni(lastStrategy!!, strategyFakeSniMap, fakeSniPool)
         val strategyArgs = Config.getStrategyArgs(lastStrategy!!, lastArgs!!, resolvedFakeSni, enableQuic, parsedCustomStrategies, enableYoutubeWs)
@@ -353,7 +353,8 @@ class DpiVpnService : VpnService() {
                     "-i", host,
                     "-p", port.toString(),
                     "-x", "1",
-                    "-P", "protect"
+                    "-P", "protect",
+                    "-T", "10"
                 )
 
                 if (!enableIpv6) {
@@ -547,9 +548,9 @@ class DpiVpnService : VpnService() {
 
             misc:
               task-stack-size: 163840
-              connect-timeout: 30000
-              tcp-read-write-timeout: 600000
-              udp-read-write-timeout: 300000
+              connect-timeout: 10000
+              tcp-read-write-timeout: 120000
+              udp-read-write-timeout: 60000
               tcp-buffer-size: 262144
               udp-recv-buffer-size: 524288
               max-session-count: 16384
