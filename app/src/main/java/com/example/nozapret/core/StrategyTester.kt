@@ -150,9 +150,10 @@ class StrategyTester(private val application: Application) {
 
         if (!isPortAvailable(1081)) {
             AppLogger.e("TEST", "[TEST] Port 1081 is already in use")
-            // Try to force close once more
-            proxy.forceClose()
-            delay(200.milliseconds)
+            if (proxy.isRunning()) {
+                proxy.forceClose()
+                delay(200.milliseconds)
+            }
             if (!isPortAvailable(1081)) {
                 return@withContext false
             }
@@ -181,9 +182,10 @@ class StrategyTester(private val application: Application) {
 
             AppLogger.d("TEST", "[PERF] Starting test proxy for $strategyName")
             
-            // Ensure any old proxy is closed
-            proxy.forceClose()
-            delay(100.milliseconds)
+            if (proxy.isRunning()) {
+                proxy.forceClose()
+                delay(100.milliseconds)
+            }
 
             var proxyJob: Job? = null
             val proxyStartTime = System.currentTimeMillis()

@@ -330,24 +330,24 @@ Java_com_example_nozapret_core_ByeDpiProxy_jniStopProxy([[maybe_unused]] JNIEnv 
 
 JNIEXPORT jint JNICALL
 Java_com_example_nozapret_core_ByeDpiProxy_jniForceClose([[maybe_unused]] JNIEnv *env, [[maybe_unused]] jobject thiz) {
+    std::unique_lock<std::mutex> lock(g_proxy_mutex);
+    if (!g_proxy_running.load()) {
+        log_info(LOG_TAG, "jniForceClose: Proxy is not running, skipping force close");
+        return 0;
+    }
+
     log_info(LOG_TAG, "jniForceClose: Calling byedpi_stop and shutting down server_fd");
     byedpi_stop();
 
-    // Shutdown the server socket if active to unblock accept() calls.
-    // DO NOT call close(fd) here: start_event_loop in byedpi/proxy.c will close srvfd when exiting.
     int fd = server_fd;
     if (fd >= 0) {
         log_info(LOG_TAG, "jniForceClose: Shutting down server_fd " + std::to_string(fd));
         shutdown(fd, SHUT_RDWR);
     }
 
-    std::unique_lock<std::mutex> lock(g_proxy_mutex);
-    if (g_proxy_running.load()) {
-        log_info(LOG_TAG, "jniForceClose: Waiting for byedpi_main thread to exit...");
-        g_proxy_cv.wait_for(lock, std::chrono::milliseconds(2500), []{
-            return !g_proxy_running.load();
-        });
-    }
+    g_proxy_cv.wait_for(lock, std::chrono::milliseconds(2500), []{
+        return !g_proxy_running.load();
+    });
 
     if (g_proxy_running.load()) {
         log_warn(LOG_TAG, "jniForceClose: Proxy still marked as running after wait");
