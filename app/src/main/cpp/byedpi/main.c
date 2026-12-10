@@ -4,6 +4,7 @@
 #include <getopt.h>
 #include <limits.h>
 #include <ctype.h>
+#include <pthread.h>
 
 #include "params.h"
 #include "proxy.h"
@@ -673,6 +674,8 @@ int init_pid_file(const char *fname)
 
 void clear_params(char *line, char **argv)
 {
+    static pthread_mutex_t clear_mutex = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&clear_mutex);
 
     #ifdef _WIN32
     WSACleanup();
@@ -687,22 +690,28 @@ void clear_params(char *line, char **argv)
     #endif
     if (line) {
         free(line);
+    }
+    if (argv) {
         free(argv);
     }
     if (params.mempool) {
         mem_destroy(params.mempool);
-        params.mempool = 0;
+        params.mempool = NULL;
     }
     if (params.need_free) {
         for (int i = 0; i < params.need_free_n; i++) {
-            free(params.need_free[i]);
+            if (params.need_free[i]) {
+                free(params.need_free[i]);
+                params.need_free[i] = NULL;
+            }
         }
         free(params.need_free);
-        params.need_free = 0;
+        params.need_free = NULL;
     }
     params.need_free_n = 0;
     
     struct desync_params *dp = params.dp;
+    params.dp = NULL; // Unlink immediately so concurrent/re-entrant calls see NULL
     while (dp) {
         if (dp->parts) {
             free(dp->parts);
@@ -738,8 +747,8 @@ void clear_params(char *line, char **argv)
         memset(t, 0, sizeof(*t));
         free(t);
     }
-    params.dp = NULL;
     memset(&params, 0, sizeof(params));
+    pthread_mutex_unlock(&clear_mutex);
 }
 
 

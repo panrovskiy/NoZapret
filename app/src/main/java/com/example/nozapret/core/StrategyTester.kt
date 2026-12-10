@@ -266,8 +266,14 @@ class StrategyTester(private val application: Application) {
             } finally {
                 withContext(NonCancellable) {
                     proxy.stop()
-                    proxy.forceClose()
-                    proxyJob?.cancelAndJoin()
+                    try {
+                        withTimeout(1000.milliseconds) {
+                            proxyJob?.cancelAndJoin()
+                        }
+                    } catch (_: Exception) {
+                        proxy.forceClose()
+                        proxyJob?.cancelAndJoin()
+                    }
 
                     var releaseWait = 0
                     while (proxy.isRunning() && releaseWait < 30) {
