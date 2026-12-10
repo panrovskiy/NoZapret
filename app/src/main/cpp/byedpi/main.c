@@ -754,6 +754,11 @@ void clear_params(char *line, char **argv)
 
 int parse_args(int argc, char **argv) 
 {
+#if defined(__BIONIC__) || defined(__BSD__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
+    optreset = 1;
+#endif
+    optind = 1;
+
     int optc_base = (int)(sizeof(options)/sizeof(*options));
     int optc = optc_base;
     for (int i = 0, e = optc_base; i < e; i++)

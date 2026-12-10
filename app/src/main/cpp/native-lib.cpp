@@ -299,6 +299,9 @@ Java_com_example_nozapret_core_ByeDpiProxy_jniStartProxy(JNIEnv *env, [[maybe_un
 
     clear_params(nullptr, nullptr);
     reset_params();
+#if defined(__BIONIC__) || defined(__BSD__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
+    optreset = 1;
+#endif
     optind = 1;
 
     // Release lock before blocking call to allow jniStopProxy/jniForceClose to proceed

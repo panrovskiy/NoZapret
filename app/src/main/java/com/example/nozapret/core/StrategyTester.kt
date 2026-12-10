@@ -148,15 +148,19 @@ class StrategyTester(private val application: Application) {
             return@withContext false
         }
 
-        if (!isPortAvailable(1081)) {
-            AppLogger.e("TEST", "[TEST] Port 1081 is already in use")
+        var isFree = isPortAvailable(1081)
+        var portAttempts = 0
+        while (!isFree && portAttempts < 20) {
             if (proxy.isRunning()) {
                 proxy.forceClose()
-                delay(200.milliseconds)
             }
-            if (!isPortAvailable(1081)) {
-                return@withContext false
-            }
+            delay(100.milliseconds)
+            isFree = isPortAvailable(1081)
+            portAttempts++
+        }
+        if (!isFree) {
+            AppLogger.e("TEST", "[TEST] Port 1081 is permanently in use for $strategyName")
+            return@withContext false
         }
 
         _isTesting.value = true
@@ -278,7 +282,7 @@ class StrategyTester(private val application: Application) {
                     }
 
                     var releaseWait = 0
-                    while (proxy.isRunning() && releaseWait < 30) {
+                    while ((proxy.isRunning() || !isPortAvailable(1081)) && releaseWait < 20) {
                         delay(50.milliseconds)
                         releaseWait++
                     }

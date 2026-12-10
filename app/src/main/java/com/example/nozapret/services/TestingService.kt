@@ -125,6 +125,7 @@ class TestingService : Service() {
                             }
                         }
                     )
+                    delay(150L)
                 }
             } catch (e: Exception) {
                 if (e !is CancellationException) {
