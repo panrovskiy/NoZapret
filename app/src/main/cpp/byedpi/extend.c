@@ -576,13 +576,15 @@ static struct desync_params *find_dp(struct eval *client,
         n = client->buff->lock;
     }
     struct desync_params *dp = client->dp, *init_dp = dp;
-    
-    for (; ; dp = dp->next) {
+    int max_loops = params.dp_n + 1;
+    if (max_loops < 1) max_loops = 1;
+
+    for (int loops = 0; loops < max_loops; loops++, dp = dp ? dp->next : params.dp) {
         if (!dp) dp = params.dp;
-        if (client->dp_mask == params.dp_full_mask) {
+        if (!dp || client->dp_mask == params.dp_full_mask) {
             break;
         }
-        if (!(dp->bit & client->dp_mask) 
+        if (dp->bit && !(dp->bit & client->dp_mask)
                 && (dp == init_dp || !dp->detect || (client->detect & dp->detect))
                 && (check_l34(dp, SOCK_STREAM, dst))
                 && (!dp->proto || !buff || check_proto_tcp(dp->proto, buff, n))

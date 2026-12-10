@@ -622,6 +622,10 @@ void *add(void **root, int *n, size_t ss)
 
 static struct desync_params *add_group(struct desync_params *prev)
 {
+    if (params.dp_n >= 62) {
+        LOG(LOG_E, "add_group: max group limit reached\n");
+        return prev;
+    }
     struct desync_params *dp = calloc(1, sizeof(*prev));
     if (!dp) {
         return 0;
@@ -631,7 +635,7 @@ static struct desync_params *add_group(struct desync_params *prev)
         prev->next = dp;
     }
     dp->id = params.dp_n;
-    dp->bit = 1 << dp->id;
+    dp->bit = 1ULL << dp->id;
     dp->str = "";
     
     params.dp_n++;
