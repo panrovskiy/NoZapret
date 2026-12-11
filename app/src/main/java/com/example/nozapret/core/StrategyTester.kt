@@ -191,102 +191,107 @@ class StrategyTester(private val application: Application) {
                 delay(100.milliseconds)
             }
 
-            var proxyJob: Job? = null
-            val proxyStartTime = System.currentTimeMillis()
-            try {
-                proxyJob = launch {
-                    try {
-                        val res = proxy.start(finalArgs.toTypedArray())
-                        AppLogger.d("TEST", "[TEST] Test proxy for $strategyName exited with code $res")
-                    } catch (e: Exception) {
-                        if (e !is CancellationException) {
-                            AppLogger.e("TEST", "[TEST] Exception in test proxy for $strategyName", e)
-                        }
-                    }
-                }
-
-                // Wait for proxy to be ready
-                var ready = false
-                var wait = 0
-                while (!ready && wait < 40 && isActive) {
-                    if (proxy.isRunning()) {
+            supervisorScope {
+                var proxyJob: Job? = null
+                val proxyStartTime = System.currentTimeMillis()
+                try {
+                    proxyJob = launch(Dispatchers.IO) {
                         try {
-                            Socket().use { s ->
-                                s.connect(InetSocketAddress("127.0.0.1", 1081), 200)
-                                ready = true
+                            val res = proxy.start(finalArgs.toTypedArray())
+                            AppLogger.d("TEST", "[TEST] Test proxy for $strategyName exited with code $res")
+                        } catch (e: Exception) {
+                            if (e !is CancellationException) {
+                                AppLogger.e("TEST", "[TEST] Exception in test proxy for $strategyName", e)
                             }
-                        } catch (_: Exception) {}
+                        }
                     }
-                    if (!ready) {
-                        delay(150.milliseconds)
-                    }
-                    wait++
-                }
-                AppLogger.d("TEST", "[PERF] Proxy ready in ${System.currentTimeMillis() - proxyStartTime}ms")
 
-                if (!ready || !isActive) {
-                    AppLogger.e("TEST", "[TEST] Proxy failed to start or job cancelled for $strategyName")
-                    return@withContext false
-                }
-
-                val strategyClient = okHttpClient.newBuilder()
-                    .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081)))
-                    .connectTimeout(3, TimeUnit.SECONDS)
-                    .readTimeout(3, TimeUnit.SECONDS)
-                    .build()
-
-                val checksStartTime = System.currentTimeMillis()
-                val dnsResults = performAllDnsDiagnostics(effectiveDns)
-                val semaphore = Semaphore(6) // Bounded concurrency
-
-                coroutineScope {
-                    sitesToTest.forEach { site ->
-                        launch {
-                            semaphore.acquire()
+                    // Wait for proxy to be ready
+                    var ready = false
+                    var wait = 0
+                    while (!ready && wait < 40 && isActive) {
+                        if (proxy.isRunning()) {
                             try {
-                                if (!isActive) return@launch
-                                val checkStart = System.currentTimeMillis()
-                                val result = try {
-                                    performCombinedCheck(site, false, strategyClient)
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    AppLogger.w("TEST", "Check failed for $site: ${e.message}")
-                                    MainViewModel.TlsTestResult(false, error = "Check crashed: ${e.message}")
+                                Socket().use { s ->
+                                    s.connect(InetSocketAddress("127.0.0.1", 1081), 200)
+                                    ready = true
                                 }
+                            } catch (_: Exception) {}
+                        }
+                        if (!ready) {
+                            delay(150.milliseconds)
+                        }
+                        wait++
+                    }
+                    AppLogger.d("TEST", "[PERF] Proxy ready in ${System.currentTimeMillis() - proxyStartTime}ms")
 
-                                if (isActive) {
-                                    val currentTested = testedCount.incrementAndGet()
-                                    if (result.success) successCount.incrementAndGet()
-                                    val resultWithDns = result.copy(dnsResults = dnsResults)
-                                    onResult(site, resultWithDns, successCount.get(), currentTested, total)
+                    if (!ready || !isActive) {
+                        AppLogger.e("TEST", "[TEST] Proxy failed to start or job cancelled for $strategyName")
+                        return@supervisorScope false
+                    }
+
+                    val strategyClient = okHttpClient.newBuilder()
+                        .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081)))
+                        .connectTimeout(3, TimeUnit.SECONDS)
+                        .readTimeout(3, TimeUnit.SECONDS)
+                        .build()
+
+                    val checksStartTime = System.currentTimeMillis()
+                    val dnsResults = performAllDnsDiagnostics(effectiveDns)
+                    val semaphore = Semaphore(6) // Bounded concurrency
+
+                    coroutineScope {
+                        sitesToTest.forEach { site ->
+                            launch {
+                                semaphore.acquire()
+                                try {
+                                    if (!isActive) return@launch
+                                    val result = try {
+                                        performCombinedCheck(site, false, strategyClient)
+                                    } catch (e: Exception) {
+                                        if (e is CancellationException) throw e
+                                        AppLogger.w("TEST", "Check failed for $site: ${e.message}")
+                                        MainViewModel.TlsTestResult(false, error = "Check crashed: ${e.message}")
+                                    }
+
+                                    if (isActive) {
+                                        val currentTested = testedCount.incrementAndGet()
+                                        if (result.success) successCount.incrementAndGet()
+                                        val resultWithDns = result.copy(dnsResults = dnsResults)
+                                        onResult(site, resultWithDns, successCount.get(), currentTested, total)
+                                    }
+                                } finally {
+                                    semaphore.release()
                                 }
-                            } finally {
-                                semaphore.release()
                             }
                         }
                     }
-                }
 
-                AppLogger.d("TEST", "[PERF] All checks for $strategyName finished in ${System.currentTimeMillis() - checksStartTime}ms")
-                true
-            } finally {
-                withContext(NonCancellable) {
-                    proxy.stop()
-                    try {
-                        withTimeout(1000.milliseconds) {
-                            proxyJob?.cancelAndJoin()
+                    AppLogger.d("TEST", "[PERF] All checks for $strategyName finished in ${System.currentTimeMillis() - checksStartTime}ms")
+                    true
+                } finally {
+                    withContext(NonCancellable) {
+                        proxy.stop()
+                        try {
+                            withTimeout(2000.milliseconds) {
+                                proxyJob?.join()
+                            }
+                        } catch (_: Exception) {
+                            proxy.forceClose()
+                            try {
+                                withTimeout(1000.milliseconds) {
+                                    proxyJob?.join()
+                                }
+                            } catch (_: Exception) {}
                         }
-                    } catch (_: Exception) {
-                        proxy.forceClose()
-                        proxyJob?.cancelAndJoin()
-                    }
 
-                    var releaseWait = 0
-                    while ((proxy.isRunning() || !isPortAvailable(1081)) && releaseWait < 20) {
-                        delay(50.milliseconds)
-                        releaseWait++
+                        var releaseWait = 0
+                        while ((proxy.isRunning() || !isPortAvailable(1081)) && releaseWait < 20) {
+                            delay(50.milliseconds)
+                            releaseWait++
+                        }
+                        AppLogger.d("TEST", "[PERF] Cleanup finished for $strategyName. Total strategy time: ${System.currentTimeMillis() - startTime}ms")
                     }
-                    AppLogger.d("TEST", "[PERF] Cleanup finished for $strategyName. Total strategy time: ${System.currentTimeMillis() - startTime}ms")
                 }
             }
         } catch (e: Exception) {

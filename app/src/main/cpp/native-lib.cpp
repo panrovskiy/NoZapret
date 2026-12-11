@@ -190,40 +190,24 @@ JNIEXPORT void JNICALL
 Java_com_example_nozapret_core_StrategyTester_jniCleanup([[maybe_unused]] JNIEnv *env, [[maybe_unused]] jobject thiz) {
     std::unique_lock<std::mutex> lock(g_proxy_mutex);
     if (g_proxy_running.load()) {
-        log_info(LOG_TAG, "jniCleanup (StrategyTester): Proxy currently running, stopping old instance first...");
-        byedpi_stop();
-        int fd = server_fd;
-        if (fd >= 0) shutdown(fd, SHUT_RDWR);
-
-        g_proxy_cv.wait_for(lock, std::chrono::milliseconds(2500), []{
-            return !g_proxy_running.load();
-        });
+        log_info(LOG_TAG, "jniCleanup (StrategyTester): Proxy is currently running, skipping forced cleanup");
+        return;
     }
-    if (!g_proxy_running.load()) {
-        log_info(LOG_TAG, "jniCleanup (StrategyTester): Clearing and resetting params");
-        clear_params(nullptr, nullptr);
-        reset_params();
-    }
+    log_info(LOG_TAG, "jniCleanup (StrategyTester): Clearing and resetting params");
+    clear_params(nullptr, nullptr);
+    reset_params();
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_nozapret_core_ByeDpiProxy_jniCleanup([[maybe_unused]] JNIEnv *env, [[maybe_unused]] jobject thiz) {
     std::unique_lock<std::mutex> lock(g_proxy_mutex);
     if (g_proxy_running.load()) {
-        log_info(LOG_TAG, "jniCleanup (ByeDpiProxy): Proxy currently running, stopping old instance first...");
-        byedpi_stop();
-        int fd = server_fd;
-        if (fd >= 0) shutdown(fd, SHUT_RDWR);
-
-        g_proxy_cv.wait_for(lock, std::chrono::milliseconds(2500), []{
-            return !g_proxy_running.load();
-        });
+        log_info(LOG_TAG, "jniCleanup (ByeDpiProxy): Proxy is currently running, skipping forced cleanup");
+        return;
     }
-    if (!g_proxy_running.load()) {
-        log_info(LOG_TAG, "jniCleanup (ByeDpiProxy): Clearing and resetting params");
-        clear_params(nullptr, nullptr);
-        reset_params();
-    }
+    log_info(LOG_TAG, "jniCleanup (ByeDpiProxy): Clearing and resetting params");
+    clear_params(nullptr, nullptr);
+    reset_params();
 }
 
 JNIEXPORT void JNICALL

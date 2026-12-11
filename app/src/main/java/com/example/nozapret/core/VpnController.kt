@@ -78,15 +78,11 @@ object VpnController {
     }
 
     fun stopVpn(context: Context) {
-        controllerScope.launch {
-            mutex.withLock {
-                Log.d(TAG, "[VPN] Stopping VPN")
-                val intent = Intent(context, DpiVpnService::class.java).apply {
-                    action = DpiVpnService.ACTION_STOP
-                }
-                context.startService(intent)
-            }
+        Log.d(TAG, "[VPN] Stopping VPN")
+        val intent = Intent(context, DpiVpnService::class.java).apply {
+            action = DpiVpnService.ACTION_STOP
         }
+        context.startService(intent)
     }
 
     fun pauseVpn(context: Context) {
@@ -121,11 +117,11 @@ object VpnController {
                 delay(100.milliseconds)
                 nativeWait++
             }
-
             if (DpiVpnService.isRunning || DpiVpnService.isConnecting || proxy.isRunning()) {
                 Log.e(TAG, "[VPN] Failed to stop VPN or native proxy for task")
                 return@withContext false
             }
+            delay(150.milliseconds)
         }
 
         return@withContext try {

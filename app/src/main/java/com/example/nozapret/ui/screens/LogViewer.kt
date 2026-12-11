@@ -51,9 +51,11 @@ fun LogViewer(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Diagnostics, 1 = Raw Logs
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredLines = remember(logLines, searchQuery) {
-        logLines.filter { line ->
-            searchQuery.isBlank() || line.contains(searchQuery.trim(), ignoreCase = true)
+    val filteredLines by remember(searchQuery) {
+        derivedStateOf {
+            logLines.filter { line ->
+                searchQuery.isBlank() || line.contains(searchQuery.trim(), ignoreCase = true)
+            }
         }
     }
 

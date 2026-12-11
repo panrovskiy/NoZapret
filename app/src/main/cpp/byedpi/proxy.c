@@ -49,9 +49,6 @@ static void on_cancel(int sig) {
     int fd = server_fd;
     if (fd > 0) {
         shutdown(fd, SHUT_RDWR);
-        // Do not close server_fd here; let the caller manage it or rely on FD ownership rules
-        // close(fd);
-        if (server_fd == fd) server_fd = -1;
     }
     if (current_pool) {
         current_pool->brk = 1;
@@ -1132,10 +1129,10 @@ int start_event_loop(int srvfd)
     LOG(LOG_S, "exit\n");
     current_pool = NULL;
     destroy_pool(pool);
-    server_fd = -1;
     if (srvfd_to_close >= 0) {
         close(srvfd_to_close);
     }
+    server_fd = -1;
     return 0;
 }
 
@@ -1177,10 +1174,12 @@ int run(const union sockaddr_u *srv)
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR)
         uniperror("signal SIGPIPE!");
     #endif
+    #ifndef __ANDROID__
     signal(SIGINT, on_cancel);
     signal(SIGTERM, on_cancel);
     #ifdef SIGHUP
     signal(SIGHUP, on_hup);
+    #endif
     #endif
     
     int fd = listen_socket(srv);

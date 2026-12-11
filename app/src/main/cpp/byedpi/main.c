@@ -690,9 +690,9 @@ void clear_params(char *line, char **argv)
     #endif
     if (line) {
         free(line);
-    }
-    if (argv) {
-        free(argv);
+        if (argv) {
+            free(argv);
+        }
     }
     if (params.mempool) {
         mem_destroy(params.mempool);

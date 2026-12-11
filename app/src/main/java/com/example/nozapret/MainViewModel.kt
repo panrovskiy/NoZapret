@@ -238,18 +238,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         // Defer non-critical background initialization to background thread for instant UI launch
         viewModelScope.launch(Dispatchers.IO) {
-            // Register AppLogger real-time listener for application logs
-            AppLogger.addListener { entry ->
-                val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(entry.timestamp))
-                val formatted = "[$timeStr] [${entry.level}] [${entry.tag}] ${entry.message}"
-                viewModelScope.launch(Dispatchers.Main) {
-                    if (!logLines.contains(formatted)) {
-                        logLines.add(formatted)
-                        if (logLines.size > 3000) logLines.removeAt(0)
-                    }
-                }
-            }
-
             loadTestResults()
             startLogCollection()
             measureLaunchDnsPings()
@@ -263,7 +251,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "ByeDpiProxy", "HevSocks5Tunnel", "TestingService", "StrategyTester",
         "VpnController", "UpdateManager", "MainViewModel", "NoZapretApp",
         "YT", "FAKE_SNI", "VPN", "TEST", "APP", "UPDATE", "MAIN", "CRASH",
-        "CONFIG", "DNS", "PROXY", "TUNNEL", "byedpi"
+        "CONFIG", "DNS", "PROXY", "TUNNEL", "byedpi", "proxy"
     )
 
     private fun isNoZapretLog(line: String): Boolean {
@@ -282,7 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         for (tag in noZapretTags) {
-            if (line.contains("$tag:") || line.contains("] $tag") || line.contains("[$tag]") || line.contains(" $tag ")) {
+            if (line.contains("$tag:") || line.contains("] $tag") || line.contains("[$tag]") || line.contains(" $tag ") || line.contains("/$tag:")) {
                 return true
             }
         }
@@ -316,13 +304,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (!isNoZapretLog(line)) continue
                     buffer.add(line)
                     val now = System.currentTimeMillis()
-                    if ((now - lastUpdate > 1000) || (buffer.size > 50)) {
+                    val isReaderReady = try { reader.ready() } catch (_: Exception) { false }
+                    if ((now - lastUpdate >= 100) || (buffer.size >= 20) || !isReaderReady) {
                         val batch = buffer.toList()
                         buffer.clear()
                         lastUpdate = now
                         withContext(Dispatchers.Main) {
                             logLines.addAll(batch)
-                            if (logLines.size > 3000) repeat(logLines.size - 3000) { logLines.removeAt(0) }
+                            if (logLines.size > 3000) {
+                                logLines.removeRange(0, logLines.size - 3000)
+                            }
                         }
                     }
                 }
