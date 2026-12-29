@@ -45,19 +45,32 @@ static jmethodID g_protect_method = nullptr;
 static jclass g_app_logger_class = nullptr;
 static jmethodID g_on_native_log_method = nullptr;
 
-static JNIEnv* get_jni_env(bool* attached) {
+static pthread_key_t g_detach_key;
+static std::once_flag g_detach_key_once;
+
+static void detach_thread_destructor([[maybe_unused]] void* env_ptr) {
+    JavaVM* jvm = g_jvm.load();
+    if (jvm) {
+        jvm->DetachCurrentThread();
+    }
+}
+
+static JNIEnv* get_jni_env() {
     JavaVM* jvm = g_jvm.load();
     if (!jvm) return nullptr;
 
     JNIEnv* env = nullptr;
     if (jvm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK) {
-        if (attached) *attached = false;
         return env;
     }
 
-    JavaVMAttachArgs args = { JNI_VERSION_1_6, "NativeThread", nullptr };
-    if (jvm->AttachCurrentThread(&env, &args) == JNI_OK) {
-        if (attached) *attached = true;
+    std::call_once(g_detach_key_once, []{
+        pthread_key_create(&g_detach_key, detach_thread_destructor);
+    });
+
+    JavaVMAttachArgs args = { JNI_VERSION_1_6, "NativeWorkerThread", nullptr };
+    if (jvm->AttachCurrentThread(&env, &args) == JNI_OK && env) {
+        pthread_setspecific(g_detach_key, env);
         return env;
     }
 
@@ -176,8 +189,7 @@ int android_protect_tunnel_socket(int fd) {
         }
     }
 
-    bool attached = false;
-    JNIEnv* env = get_jni_env(&attached);
+    JNIEnv* env = get_jni_env();
     if (!env) {
         log_error(LOG_TAG, "android_protect_tunnel_socket: Failed to get JNIEnv for fd=" + std::to_string(fd));
         return -1;
@@ -216,10 +228,6 @@ int android_protect_tunnel_socket(int fd) {
                           " success=" + (success_val ? "true" : "false") +
                           " res=" + std::to_string(result);
         log_info(LOG_TAG, msg);
-    }
-
-    if (attached) {
-        g_jvm.load()->DetachCurrentThread();
     }
 
     return result;
