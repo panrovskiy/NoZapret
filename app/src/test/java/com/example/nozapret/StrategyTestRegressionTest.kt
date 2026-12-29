@@ -81,12 +81,38 @@ class StrategyTestRegressionTest {
     @Test
     fun testSingleStrategyTestCompletion() {
         val results = mutableMapOf<String, MainViewModel.TlsTestResult>()
-        val testResult = MainViewModel.TlsTestResult(success = true, ping = 150)
+        val testResult = MainViewModel.TlsTestResult(
+            success = true,
+            ping = 150,
+            httpCheck = MainViewModel.CheckDetail(MainViewModel.CheckState.PASSED, durationMs = 120),
+            tls12Check = MainViewModel.CheckDetail(MainViewModel.CheckState.PASSED, durationMs = 140),
+            tls13Check = MainViewModel.CheckDetail(MainViewModel.CheckState.PASSED, durationMs = 150)
+        )
         results["google.com"] = testResult
 
         assertEquals(1, results.size)
         assertTrue(results["google.com"]?.success == true)
         assertEquals(150L, results["google.com"]?.ping)
+        assertEquals(MainViewModel.CheckState.PASSED, results["google.com"]?.httpCheck?.state)
+        assertEquals(MainViewModel.CheckState.PASSED, results["google.com"]?.tls12Check?.state)
+        assertEquals(MainViewModel.CheckState.PASSED, results["google.com"]?.tls13Check?.state)
+    }
+
+    @Test
+    fun testIndependentCheckStatuses() {
+        val mixedResult = MainViewModel.TlsTestResult(
+            success = true,
+            ping = 120,
+            httpCheck = MainViewModel.CheckDetail(MainViewModel.CheckState.PASSED, durationMs = 100),
+            tls12Check = MainViewModel.CheckDetail(MainViewModel.CheckState.PASSED, durationMs = 120),
+            tls13Check = MainViewModel.CheckDetail(MainViewModel.CheckState.UNSUPPORTED, error = "TLS 1.3 unsupported")
+        )
+
+        assertTrue(mixedResult.success)
+        assertEquals(MainViewModel.CheckState.PASSED, mixedResult.httpCheck.state)
+        assertEquals(MainViewModel.CheckState.PASSED, mixedResult.tls12Check.state)
+        assertEquals(MainViewModel.CheckState.UNSUPPORTED, mixedResult.tls13Check.state)
+        assertEquals("TLS 1.3 unsupported", mixedResult.tls13Check.error)
     }
 
     @Test
@@ -663,6 +689,170 @@ class StrategyTestRegressionTest {
         val timeoutArgs = arrayOf("-T", "10", "--split", "2")
         val validation = Config.validateStrategyArgs(timeoutArgs)
         assertTrue("Strategy validation must accept -T option", validation.isSuccess)
+    }
+
+    @Test
+    fun testSequentialStrategyTestingNoStateLeakage() {
+        val strategies = listOf("Auto (Recommended)", "Modern Ultra", "YouTube WS", "Simple Split")
+        strategies.forEach { name ->
+            val args = Config.getStrategyArgs(name, enableYoutubeWs = true)
+            val validation = Config.validateStrategyArgs(args)
+            assertTrue("Args for $name must be valid", validation.isSuccess)
+            assertTrue("Args for $name must not be empty", args.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun testMalformedCustomStrategyArgsValidation() {
+        val malformedArgs = arrayOf("--fake-sni") // missing value
+        val validation = Config.validateStrategyArgs(malformedArgs)
+        assertTrue("Strategy validation must fail for missing option values", validation.isFailure)
+    }
+
+    @Test
+    fun testDanglingFakeSniCleaning() {
+        val args = Config.getStrategyArgs("Custom", "--fake-sni", enableYoutubeWs = false)
+        assertFalse("Dangling --fake-sni without value must be cleaned", args.contains("--fake-sni"))
+    }
+
+    @Test
+    fun testQuicBlockingToggleInStrategyArgs() {
+        val quicEnabledArgs = Config.getStrategyArgs("Auto (Recommended)", enableQuic = true)
+        assertFalse(quicEnabledArgs.contains("--block-quic"))
+
+        val quicDisabledArgs = Config.getStrategyArgs("Auto (Recommended)", enableQuic = false)
+        assertTrue(quicDisabledArgs.contains("--block-quic"))
+    }
+
+    @Test
+    fun testDnsEndpointParsingVariations() {
+        val doh = Config.parseDnsEndpoint("https://dns.cloudflare.com/dns-query")
+        assertTrue(doh.isSuccess)
+        assertEquals(Config.DnsTransportType.DOH, doh.getOrNull()?.transport)
+
+        val dot = Config.parseDnsEndpoint("tls://1.1.1.1:853")
+        assertTrue(dot.isSuccess)
+        assertEquals(Config.DnsTransportType.DOT, dot.getOrNull()?.transport)
+
+        val plain = Config.parseDnsEndpoint("8.8.8.8")
+        assertTrue(plain.isSuccess)
+        assertEquals(Config.DnsTransportType.PLAIN, plain.getOrNull()?.transport)
+    }
+
+    @Test
+    fun testWssizeDisablingDoesNotCorruptSubsequentFlags() {
+        val args = Config.getStrategyArgs("Custom", "--wssize 8 --split 2", enableYoutubeWs = false)
+        assertFalse("Disabling WSSIZE must strip --wssize", args.contains("--wssize"))
+        assertTrue("Disabling WSSIZE must preserve subsequent flag --split", args.contains("--split"))
+        assertTrue("Disabling WSSIZE must preserve value 2 for --split", args.contains("2"))
+    }
+
+    @Test
+    fun testRapidWssizeToggling() {
+        for (i in 1..20) {
+            val enabled = i % 2 == 1
+            val args = Config.getStrategyArgs("YouTube WS", enableYoutubeWs = enabled)
+            val validation = Config.validateStrategyArgs(args)
+            assertTrue("Validation must pass on toggle iteration $i (enabled=$enabled)", validation.isSuccess)
+            if (enabled) {
+                assertTrue("Iteration $i must contain --wssize", args.contains("--wssize"))
+            } else {
+                assertFalse("Iteration $i must NOT contain --wssize", args.contains("--wssize"))
+            }
+        }
+    }
+
+    @Test
+    fun testCustomArgsWithWssizeNoValue() {
+        val args = Config.getStrategyArgs("Custom", "--wssize", enableYoutubeWs = true)
+        val validation = Config.validateStrategyArgs(args)
+        assertTrue("Custom args with standalone --wssize must validate successfully", validation.isSuccess)
+        assertTrue("Custom args must contain --wssize", args.contains("--wssize"))
+        val wssizeIdx = args.indexOf("--wssize")
+        assertTrue("Value after --wssize must be a valid number", wssizeIdx + 1 < args.size && args[wssizeIdx + 1] == "8")
+    }
+
+    @Test
+    fun testAllBuiltinStrategiesValidationWithAndWithoutYoutubeWs() {
+        Config.STRATEGIES_DATA.forEach { strat ->
+            val enabledArgs = Config.getStrategyArgs(strat.name, enableYoutubeWs = true)
+            val enabledVal = Config.validateStrategyArgs(enabledArgs)
+            assertTrue("Strategy ${strat.name} (enabled=true) must validate successfully", enabledVal.isSuccess)
+
+            val disabledArgs = Config.getStrategyArgs(strat.name, enableYoutubeWs = false)
+            val disabledVal = Config.validateStrategyArgs(disabledArgs)
+            assertTrue("Strategy ${strat.name} (enabled=false) must validate successfully", disabledVal.isSuccess)
+        }
+    }
+
+    @Test
+    fun testRapidStrategySwitchingAndWssizeCombination() {
+        val testStrategies = listOf(
+            "Auto (Recommended)",
+            "YouTube WS",
+            "Modern Ultra",
+            "YouTube WS (ALT)",
+            "YouTube WS (FAKE)",
+            "Universal Web (Safe)",
+            "Custom"
+        )
+        for (iteration in 1..100) {
+            val strategyName = testStrategies[iteration % testStrategies.size]
+            val enableYtWs = (iteration % 2 == 0)
+            val enableQuic = (iteration % 3 != 0)
+
+            val args = Config.getStrategyArgs(strategyName, customArgs = "--split 2", enableQuic = enableQuic, enableYoutubeWs = enableYtWs)
+            val validation = Config.validateStrategyArgs(args)
+            assertTrue("Iteration $iteration for strategy $strategyName must produce valid args", validation.isSuccess)
+
+            if (!enableYtWs) {
+                assertFalse("Iteration $iteration: --wssize must be absent when enableYoutubeWs=false", args.contains("--wssize"))
+                assertFalse("Iteration $iteration: --wssize-compensate must be absent when enableYoutubeWs=false", args.contains("--wssize-compensate"))
+            } else {
+                assertTrue("Iteration $iteration: --wssize must be present when enableYoutubeWs=true", args.contains("--wssize"))
+                assertTrue("Iteration $iteration: --wssize-compensate must be present when enableYoutubeWs=true", args.contains("--wssize-compensate"))
+            }
+        }
+    }
+
+    @Test
+    fun testSessionConfigSnapshotImmutability() {
+        val config1 = Config.SessionConfig(
+            strategy = "YouTube WS",
+            customArgs = "--split 2",
+            bypassedSites = listOf("youtube.com", "googlevideo.com"),
+            enableYoutubeWs = true,
+            enableQuic = false,
+            enableIpv6 = false,
+            dnsServer = "1.1.1.1",
+            proxyHost = "127.0.0.1",
+            proxyPort = 1080,
+            runMode = "VPN",
+            excludeSelf = true,
+            allowedApps = emptyList()
+        )
+
+        val config2 = config1.copy()
+        assertEquals("Cloned session config must equal original", config1, config2)
+
+        val modifiedConfig = config1.copy(enableYoutubeWs = false, dnsServer = "8.8.8.8")
+        assertNotEquals("Modified session config must not equal original", config1, modifiedConfig)
+        assertTrue("Original config must remain unchanged", config1.enableYoutubeWs)
+        assertEquals("Original DNS must remain 1.1.1.1", "1.1.1.1", config1.dnsServer)
+    }
+
+    @Test
+    fun testPortAndDnsValidationDuringSettingChanges() {
+        assertTrue("Port 1080 must be valid", Config.validatePort("1080").isSuccess)
+        assertTrue("Port 8080 must be valid", Config.validatePort("8080").isSuccess)
+        assertFalse("Port 0 must be invalid", Config.validatePort("0").isSuccess)
+        assertFalse("Port 70000 must be invalid", Config.validatePort("70000").isSuccess)
+        assertFalse("Non-numeric port must be invalid", Config.validatePort("abc").isSuccess)
+
+        assertTrue("Plain IPv4 DNS must be valid", Config.parseDnsEndpoint("1.1.1.1").isSuccess)
+        assertTrue("DoH DNS URL must be valid", Config.parseDnsEndpoint("https://dns.cloudflare.com/dns-query").isSuccess)
+        assertTrue("DoT DNS endpoint must be valid", Config.parseDnsEndpoint("tls://1.1.1.1:853").isSuccess)
+        assertFalse("Empty DNS endpoint must be invalid", Config.parseDnsEndpoint("").isSuccess)
     }
 }
 

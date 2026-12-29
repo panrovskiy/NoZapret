@@ -49,9 +49,11 @@ fake_udp = {
 
 
 struct params params;
+static pthread_mutex_t params_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 void reset_params(void)
 {
+    pthread_mutex_lock(&params_mutex);
     memset(&params, 0, sizeof(params));
     params.await_int = 10;
     params.ipv6 = 1;
@@ -62,6 +64,7 @@ void reset_params(void)
     params.baddr.in6.sin6_family = AF_INET6;
     params.laddr.in.sin_family = AF_INET;
     params.debug = 0;
+    pthread_mutex_unlock(&params_mutex);
 }
 
 
@@ -674,8 +677,7 @@ int init_pid_file(const char *fname)
 
 void clear_params(char *line, char **argv)
 {
-    static pthread_mutex_t clear_mutex = PTHREAD_MUTEX_INITIALIZER;
-    pthread_mutex_lock(&clear_mutex);
+    pthread_mutex_lock(&params_mutex);
 
     #ifdef _WIN32
     WSACleanup();
@@ -748,7 +750,7 @@ void clear_params(char *line, char **argv)
         free(t);
     }
     memset(&params, 0, sizeof(params));
-    pthread_mutex_unlock(&clear_mutex);
+    pthread_mutex_unlock(&params_mutex);
 }
 
 
@@ -1448,6 +1450,7 @@ int init(void)
 
 int byedpi_main(int argc, char **argv)
 {
+    reset_params();
     #ifdef _WIN32
     WSADATA wsa;
     

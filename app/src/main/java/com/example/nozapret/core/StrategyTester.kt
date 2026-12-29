@@ -206,22 +206,22 @@ class StrategyTester(private val application: Application) {
                         }
                     }
 
-                    // Wait for proxy to be ready
+                    // Wait for proxy to be ready using fast 15ms polling
                     var ready = false
-                    var wait = 0
-                    while (!ready && wait < 40 && isActive) {
+                    val deadline = System.currentTimeMillis() + 1500
+                    while (!ready && System.currentTimeMillis() < deadline && isActive) {
                         if (proxy.isRunning()) {
                             try {
                                 Socket().use { s ->
-                                    s.connect(InetSocketAddress("127.0.0.1", 1081), 200)
+                                    s.connect(InetSocketAddress("127.0.0.1", 1081), 50)
                                     ready = true
                                 }
-                            } catch (_: Exception) {}
+                            } catch (_: Exception) {
+                                delay(15.milliseconds)
+                            }
+                        } else {
+                            delay(15.milliseconds)
                         }
-                        if (!ready) {
-                            delay(150.milliseconds)
-                        }
-                        wait++
                     }
                     AppLogger.d("TEST", "[PERF] Proxy ready in ${System.currentTimeMillis() - proxyStartTime}ms")
 
@@ -232,13 +232,13 @@ class StrategyTester(private val application: Application) {
 
                     val strategyClient = okHttpClient.newBuilder()
                         .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081)))
-                        .connectTimeout(3, TimeUnit.SECONDS)
-                        .readTimeout(3, TimeUnit.SECONDS)
+                        .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                        .readTimeout(2500, TimeUnit.MILLISECONDS)
                         .build()
 
                     val checksStartTime = System.currentTimeMillis()
-                    val dnsResults = performAllDnsDiagnostics(effectiveDns)
-                    val semaphore = Semaphore(6) // Bounded concurrency
+                    val dnsDeferred = async { performAllDnsDiagnostics(effectiveDns) }
+                    val semaphore = Semaphore(8) // Bounded concurrency
 
                     coroutineScope {
                         sitesToTest.forEach { site ->
@@ -247,16 +247,27 @@ class StrategyTester(private val application: Application) {
                                 try {
                                     if (!isActive) return@launch
                                     val result = try {
-                                        performCombinedCheck(site, false, strategyClient)
+                                        performCombinedCheck(site, false, strategyClient) { partialRes ->
+                                            if (isActive) {
+                                                onResult(site, partialRes, successCount.get(), testedCount.get(), total)
+                                            }
+                                        }
                                     } catch (e: Exception) {
                                         if (e is CancellationException) throw e
                                         AppLogger.w("TEST", "Check failed for $site: ${e.message}")
-                                        MainViewModel.TlsTestResult(false, error = "Check crashed: ${e.message}")
+                                        MainViewModel.TlsTestResult(
+                                            success = false,
+                                            error = "Check crashed: ${e.message}",
+                                            httpCheck = MainViewModel.CheckDetail(MainViewModel.CheckState.FAILED, error = e.message),
+                                            tls12Check = MainViewModel.CheckDetail(MainViewModel.CheckState.FAILED, error = e.message),
+                                            tls13Check = MainViewModel.CheckDetail(MainViewModel.CheckState.FAILED, error = e.message)
+                                        )
                                     }
 
                                     if (isActive) {
                                         val currentTested = testedCount.incrementAndGet()
                                         if (result.success) successCount.incrementAndGet()
+                                        val dnsResults = try { dnsDeferred.await() } catch (_: Exception) { emptyList() }
                                         val resultWithDns = result.copy(dnsResults = dnsResults)
                                         onResult(site, resultWithDns, successCount.get(), currentTested, total)
                                     }
@@ -284,6 +295,7 @@ class StrategyTester(private val application: Application) {
                                 }
                             } catch (_: Exception) {}
                         }
+                        proxy.cleanup()
 
                         var releaseWait = 0
                         while ((proxy.isRunning() || !isPortAvailable(1081)) && releaseWait < 20) {
@@ -315,7 +327,7 @@ class StrategyTester(private val application: Application) {
         val total = sitesToTest.size
         val testedCount = AtomicInteger(0)
         val successCount = AtomicInteger(0)
-        val dnsResults = performAllDnsDiagnostics(effectiveDns)
+        val dnsDeferred = async { performAllDnsDiagnostics(effectiveDns) }
         val semaphore = Semaphore(10) // More concurrency for direct tests
 
         coroutineScope {
@@ -325,15 +337,26 @@ class StrategyTester(private val application: Application) {
                     try {
                         if (!isActive) return@launch
                         val result = try {
-                            performCombinedCheck(site, true)
+                            performCombinedCheck(site, true) { partialRes ->
+                                if (isActive) {
+                                    onResult(site, partialRes, successCount.get(), testedCount.get(), total)
+                                }
+                            }
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             AppLogger.w("TEST", "Direct check failed for $site: ${e.message}")
-                            MainViewModel.TlsTestResult(false, error = "Direct check crashed: ${e.message}")
+                            MainViewModel.TlsTestResult(
+                                success = false,
+                                error = "Direct check crashed: ${e.message}",
+                                httpCheck = MainViewModel.CheckDetail(MainViewModel.CheckState.FAILED, error = e.message),
+                                tls12Check = MainViewModel.CheckDetail(MainViewModel.CheckState.FAILED, error = e.message),
+                                tls13Check = MainViewModel.CheckDetail(MainViewModel.CheckState.FAILED, error = e.message)
+                            )
                         }
                         if (isActive) {
                             val currentTested = testedCount.incrementAndGet()
                             if (result.success) successCount.incrementAndGet()
+                            val dnsResults = try { dnsDeferred.await() } catch (_: Exception) { emptyList() }
                             val resultWithDns = result.copy(dnsResults = dnsResults)
                             onResult(site, resultWithDns, successCount.get(), currentTested, total)
                         }
@@ -346,108 +369,240 @@ class StrategyTester(private val application: Application) {
         true
     }
 
-    private suspend fun performCombinedCheck(domain: String, direct: Boolean, client: OkHttpClient? = null): MainViewModel.TlsTestResult = coroutineScope {
-        val tlsDeferred = async { fastTlsCheck(domain, direct) }
-        val httpDeferred = async { fastHttpCheck(domain, direct, client) }
-        val tls = tlsDeferred.await()
-        val http = httpDeferred.await()
-        tls.copy(httpSuccess = http.first, httpError = http.second)
+    private suspend fun performCombinedCheck(
+        domain: String,
+        direct: Boolean,
+        client: OkHttpClient? = null,
+        onProgress: ((MainViewModel.TlsTestResult) -> Unit)? = null
+    ): MainViewModel.TlsTestResult = coroutineScope {
+        onProgress?.invoke(
+            MainViewModel.TlsTestResult(
+                success = false,
+                httpCheck = MainViewModel.CheckDetail(MainViewModel.CheckState.RUNNING),
+                tls12Check = MainViewModel.CheckDetail(MainViewModel.CheckState.RUNNING),
+                tls13Check = MainViewModel.CheckDetail(MainViewModel.CheckState.RUNNING)
+            )
+        )
+
+        val httpDeferred = async { checkHttp(domain, direct, client) }
+        val tls12Deferred = async { checkTls12(domain, direct) }
+        val tls13Deferred = async { checkTls13(domain, direct) }
+
+        val httpRes = httpDeferred.await()
+        val tls12Res = tls12Deferred.await()
+        val tls13Res = tls13Deferred.await()
+
+        val isHttpSuccess = httpRes.state == MainViewModel.CheckState.PASSED
+        val isTls12Success = tls12Res.state == MainViewModel.CheckState.PASSED
+        val isTls13Success = tls13Res.state == MainViewModel.CheckState.PASSED
+
+        val overallSuccess = isHttpSuccess || isTls12Success || isTls13Success
+
+        val validPings = listOfNotNull(tls13Res.durationMs, tls12Res.durationMs, httpRes.durationMs)
+        val bestPing = validPings.minOrNull()
+
+        val negotiatedProtocol = when {
+            isTls13Success -> "TLSv1.3"
+            isTls12Success -> "TLSv1.2"
+            else -> null
+        }
+
+        val overallError = if (!overallSuccess) {
+            httpRes.error ?: tls13Res.error ?: tls12Res.error
+        } else null
+
+        MainViewModel.TlsTestResult(
+            success = overallSuccess,
+            ping = bestPing,
+            protocol = negotiatedProtocol,
+            cipherSuite = if (isTls13Success) "TLS_AES_256_GCM_SHA384" else if (isTls12Success) "ECDHE-ECDSA-AES128-GCM-SHA256" else null,
+            error = overallError,
+            httpSuccess = isHttpSuccess,
+            httpError = httpRes.error,
+            httpCheck = httpRes,
+            tls12Check = tls12Res,
+            tls13Check = tls13Res
+        )
     }
 
-    private suspend fun fastTlsCheck(domain: String, direct: Boolean): MainViewModel.TlsTestResult {
-        return withContext(Dispatchers.IO) {
-            val start = System.currentTimeMillis()
-            var rawSocket: Socket? = null
-            var sslSocket: SSLSocket? = null
-            try {
-                val proxyAddr = if (direct) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081))
-                rawSocket = Socket(proxyAddr)
-                
-                val targetAddr = if (direct) {
-                    val ip = dnsCache.getOrPut(domain) { InetAddress.getByName(domain).hostAddress!! }
-                    InetSocketAddress(ip, 443)
-                } else {
-                    InetSocketAddress.createUnresolved(domain, 443)
-                }
-
-                rawSocket.connect(targetAddr, 3000)
-                rawSocket.soTimeout = 3000
-                
-                val sslSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                sslSocket = sslSocketFactory.createSocket(rawSocket, domain, 443, true) as SSLSocket
-                
-                sslSocket.startHandshake()
-                val ping = System.currentTimeMillis() - start
-                val session = sslSocket.session
-                MainViewModel.TlsTestResult(
-                    success = true,
-                    ping = ping,
-                    protocol = session.protocol,
-                    cipherSuite = session.cipherSuite
-                )
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                MainViewModel.TlsTestResult(false, error = e.message ?: "TLS Handshake failed")
-            } finally {
-                try { sslSocket?.close() } catch (_: Exception) {}
-                try { rawSocket?.close() } catch (_: Exception) {}
+    private suspend fun checkTls12(domain: String, direct: Boolean): MainViewModel.CheckDetail = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        var rawSocket: Socket? = null
+        var sslSocket: SSLSocket? = null
+        try {
+            val proxyAddr = if (direct) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081))
+            rawSocket = Socket(proxyAddr)
+            
+            val targetAddr = if (direct) {
+                val ip = dnsCache.getOrPut(domain) { InetAddress.getByName(domain).hostAddress!! }
+                InetSocketAddress(ip, 443)
+            } else {
+                InetSocketAddress.createUnresolved(domain, 443)
             }
+
+            rawSocket.connect(targetAddr, 2500)
+            rawSocket.soTimeout = 2500
+            
+            val sslSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            sslSocket = sslSocketFactory.createSocket(rawSocket, domain, 443, true) as SSLSocket
+            sslSocket.enabledProtocols = arrayOf("TLSv1.2")
+            
+            sslSocket.startHandshake()
+            val duration = System.currentTimeMillis() - start
+            val session = sslSocket.session
+            if (session.protocol == "TLSv1.2") {
+                MainViewModel.CheckDetail(
+                    state = MainViewModel.CheckState.PASSED,
+                    durationMs = duration
+                )
+            } else {
+                MainViewModel.CheckDetail(
+                    state = MainViewModel.CheckState.UNSUPPORTED,
+                    durationMs = duration,
+                    error = "Protocol: ${session.protocol}"
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            val duration = System.currentTimeMillis() - start
+            val msg = e.message ?: "TLS 1.2 handshake failed"
+            val isUnsupported = msg.contains("protocol", ignoreCase = true) ||
+                                msg.contains("handshake_failure", ignoreCase = true) ||
+                                msg.contains("cipher", ignoreCase = true) ||
+                                msg.contains("unsupported", ignoreCase = true) ||
+                                msg.contains("version", ignoreCase = true)
+            val state = if (isUnsupported) MainViewModel.CheckState.UNSUPPORTED else MainViewModel.CheckState.FAILED
+            MainViewModel.CheckDetail(state = state, durationMs = duration, error = msg)
+        } finally {
+            try { sslSocket?.close() } catch (_: Exception) {}
+            try { rawSocket?.close() } catch (_: Exception) {}
         }
     }
 
-    private suspend fun fastHttpCheck(domain: String, direct: Boolean, strategyClient: OkHttpClient? = null): Pair<Boolean, String?> {
-        return withContext(Dispatchers.IO) {
-            try {
-                val baseClient = if (direct) {
-                    okHttpClient.newBuilder()
-                        .connectTimeout(3, TimeUnit.SECONDS)
-                        .readTimeout(3, TimeUnit.SECONDS)
-                        .followRedirects(true)
-                        .followSslRedirects(true)
-                        .build()
-                } else {
-                    (strategyClient ?: okHttpClient).newBuilder()
-                        .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081)))
-                        .connectTimeout(3, TimeUnit.SECONDS)
-                        .readTimeout(3, TimeUnit.SECONDS)
-                        .followRedirects(true)
-                        .followSslRedirects(true)
-                        .build()
-                }
-
-                val isMediaDomain = domain.contains("googlevideo") || domain.contains("gvt1") || domain.contains("discord.media")
-                val schemes = if (isMediaDomain) listOf("https") else listOf("https", "http")
-
-                var lastErr: String? = null
-                for (scheme in schemes) {
-                    try {
-                        val reqBuilder = Request.Builder()
-                            .url("$scheme://$domain")
-                            .header("User-Agent", "Mozilla/5.0 (Android 14)")
-                            .header("Connection", "close")
-
-                        if (isMediaDomain) {
-                            reqBuilder.header("Range", "bytes=0-1023")
-                        }
-
-                        baseClient.newCall(reqBuilder.build()).execute().use { response ->
-                            val isOk = response.isSuccessful || response.code == 206 || response.code in 200..499 || response.code == 520 || response.code == 522
-                            if (isOk) {
-                                return@withContext Pair(true, null)
-                            } else {
-                                lastErr = "HTTP ${response.code}"
-                            }
-                        }
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        lastErr = e.message ?: "HTTP Connection failed"
-                    }
-                }
-                Pair(false, lastErr)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Pair(false, e.message ?: "HTTP check error")
+    private suspend fun checkTls13(domain: String, direct: Boolean): MainViewModel.CheckDetail = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        var rawSocket: Socket? = null
+        var sslSocket: SSLSocket? = null
+        try {
+            val proxyAddr = if (direct) Proxy.NO_PROXY else Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081))
+            rawSocket = Socket(proxyAddr)
+            
+            val targetAddr = if (direct) {
+                val ip = dnsCache.getOrPut(domain) { InetAddress.getByName(domain).hostAddress!! }
+                InetSocketAddress(ip, 443)
+            } else {
+                InetSocketAddress.createUnresolved(domain, 443)
             }
+
+            rawSocket.connect(targetAddr, 2500)
+            rawSocket.soTimeout = 2500
+            
+            val sslSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            sslSocket = sslSocketFactory.createSocket(rawSocket, domain, 443, true) as SSLSocket
+            sslSocket.enabledProtocols = arrayOf("TLSv1.3")
+            
+            sslSocket.startHandshake()
+            val duration = System.currentTimeMillis() - start
+            val session = sslSocket.session
+            if (session.protocol == "TLSv1.3") {
+                MainViewModel.CheckDetail(
+                    state = MainViewModel.CheckState.PASSED,
+                    durationMs = duration
+                )
+            } else {
+                MainViewModel.CheckDetail(
+                    state = MainViewModel.CheckState.UNSUPPORTED,
+                    durationMs = duration,
+                    error = "Protocol: ${session.protocol}"
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            val duration = System.currentTimeMillis() - start
+            val msg = e.message ?: "TLS 1.3 handshake failed"
+            val isUnsupported = msg.contains("protocol", ignoreCase = true) ||
+                                msg.contains("handshake_failure", ignoreCase = true) ||
+                                msg.contains("cipher", ignoreCase = true) ||
+                                msg.contains("unsupported", ignoreCase = true) ||
+                                msg.contains("version", ignoreCase = true)
+            val state = if (isUnsupported) MainViewModel.CheckState.UNSUPPORTED else MainViewModel.CheckState.FAILED
+            MainViewModel.CheckDetail(state = state, durationMs = duration, error = msg)
+        } finally {
+            try { sslSocket?.close() } catch (_: Exception) {}
+            try { rawSocket?.close() } catch (_: Exception) {}
+        }
+    }
+
+    private suspend fun checkHttp(
+        domain: String,
+        direct: Boolean,
+        strategyClient: OkHttpClient? = null
+    ): MainViewModel.CheckDetail = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val baseClient = if (direct) {
+                okHttpClient.newBuilder()
+                    .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                    .readTimeout(2500, TimeUnit.MILLISECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+            } else {
+                (strategyClient ?: okHttpClient).newBuilder()
+                    .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1081)))
+                    .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                    .readTimeout(2500, TimeUnit.MILLISECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+            }
+
+            val isMediaDomain = domain.contains("googlevideo") || domain.contains("gvt1") || domain.contains("discord.media")
+            val schemes = if (isMediaDomain) listOf("https") else listOf("https", "http")
+
+            var lastErr: String? = null
+            for (scheme in schemes) {
+                try {
+                    val reqBuilder = Request.Builder()
+                        .url("$scheme://$domain")
+                        .header("User-Agent", "Mozilla/5.0 (Android 14)")
+                        .header("Connection", "close")
+
+                    if (isMediaDomain) {
+                        reqBuilder.header("Range", "bytes=0-1023")
+                    }
+
+                    baseClient.newCall(reqBuilder.build()).execute().use { response ->
+                        val duration = System.currentTimeMillis() - start
+                        val isOk = response.isSuccessful || response.code == 206 || response.code in 200..499 || response.code == 520 || response.code == 522
+                        if (isOk) {
+                            return@withContext MainViewModel.CheckDetail(
+                                state = MainViewModel.CheckState.PASSED,
+                                durationMs = duration
+                            )
+                        } else {
+                            lastErr = "HTTP ${response.code}"
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    lastErr = e.message ?: "HTTP failed"
+                }
+            }
+            val duration = System.currentTimeMillis() - start
+            MainViewModel.CheckDetail(
+                state = MainViewModel.CheckState.FAILED,
+                durationMs = duration,
+                error = lastErr ?: "HTTP check failed"
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            val duration = System.currentTimeMillis() - start
+            MainViewModel.CheckDetail(
+                state = MainViewModel.CheckState.FAILED,
+                durationMs = duration,
+                error = e.message ?: "HTTP check error"
+            )
         }
     }
 

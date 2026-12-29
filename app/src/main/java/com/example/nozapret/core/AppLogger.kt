@@ -6,7 +6,10 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -47,6 +50,13 @@ object AppLogger {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private val inMemoryLogs = Collections.synchronizedList(mutableListOf<LogEntry>())
     private val listeners = Collections.synchronizedList(mutableListOf<(LogEntry) -> Unit>())
+
+    private val _logFlow = MutableSharedFlow<LogEntry>(
+        replay = 100,
+        extraBufferCapacity = 1000,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val logFlow = _logFlow.asSharedFlow()
 
     fun addListener(listener: (LogEntry) -> Unit) {
         synchronized(listeners) {
@@ -148,6 +158,31 @@ object AppLogger {
         }
     }
 
+    @JvmStatic
+    fun onNativeLog(priority: Int, tag: String, message: String) {
+        val level = when (priority) {
+            2 -> LogLevel.VERBOSE
+            3 -> LogLevel.DEBUG
+            4 -> LogLevel.INFO
+            5 -> LogLevel.WARN
+            6 -> LogLevel.ERROR
+            7 -> LogLevel.FATAL
+            else -> LogLevel.INFO
+        }
+        val entry = LogEntry(
+            level = level,
+            tag = tag,
+            message = redactSensitiveData(message)
+        )
+        addInMemory(entry)
+    }
+
+    fun clearInMemoryLogs() {
+        synchronized(inMemoryLogs) {
+            inMemoryLogs.clear()
+        }
+    }
+
     private fun addInMemory(entry: LogEntry) {
         synchronized(inMemoryLogs) {
             inMemoryLogs.add(entry)
@@ -155,6 +190,7 @@ object AppLogger {
                 inMemoryLogs.removeAt(0)
             }
         }
+        _logFlow.tryEmit(entry)
         synchronized(listeners) {
             listeners.forEach { listener ->
                 try { listener(entry) } catch (_: Exception) {}

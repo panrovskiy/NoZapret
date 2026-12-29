@@ -53,6 +53,13 @@ class DpiVpnService : VpnService() {
     private var lastStrategy: String? = null
     private var lastArgs: String? = null
     private var lastBypassedSites: ArrayList<String>? = null
+    private var lastEnableYoutubeWs: Boolean? = null
+    private var lastEnableQuic: Boolean? = null
+    private var lastEnableIpv6: Boolean? = null
+    private var lastDnsServer: String? = null
+    private var lastProxyHost: String? = null
+    private var lastProxyPort: Int? = null
+    private var lastRunMode: String? = null
 
     private val queryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -77,6 +84,7 @@ class DpiVpnService : VpnService() {
         const val ACTION_STOP = "ACTION_STOP"
         const val ACTION_PAUSE = "ACTION_PAUSE"
         const val ACTION_RESUME = "ACTION_RESUME"
+        const val ACTION_REAPPLY_CONFIG = "ACTION_REAPPLY_CONFIG"
         const val ACTION_VPN_STATE_CHANGED = "com.example.nozapret.VPN_STATE"
         const val EXTRA_IS_RUNNING = "running"
         const val EXTRA_IS_PAUSED = "paused"
@@ -112,6 +120,8 @@ class DpiVpnService : VpnService() {
     private external fun jniSetVpnService(vpnService: VpnService?)
     private external fun jniCleanup()
 
+    private var activeSessionConfig: Config.SessionConfig? = null
+
     override fun onCreate() {
         super.onCreate()
         Log.d("DpiVpnService", "onCreate")
@@ -132,6 +142,9 @@ class DpiVpnService : VpnService() {
 
                 handleStart(strategy, args, bypassedSites)
             }
+            ACTION_REAPPLY_CONFIG -> {
+                handleStart(null, null, null, isReapply = true)
+            }
             ACTION_STOP -> {
                 handleStop("Action Stop")
             }
@@ -151,7 +164,7 @@ class DpiVpnService : VpnService() {
         super.onRevoke()
     }
 
-    private fun handleStart(strategy: String?, args: String?, bypassedSites: ArrayList<String>?) {
+    private fun handleStart(strategy: String?, args: String?, bypassedSites: ArrayList<String>?, isReapply: Boolean = false) {
         isStopping.set(false)
         val notification = createNotification(getString(R.string.notification_connecting))
         if (android.os.Build.VERSION.SDK_INT >= 34) {
@@ -162,25 +175,49 @@ class DpiVpnService : VpnService() {
 
         serviceScope.launch {
             vpnLock.withLock {
-                val newStrategy = strategy ?: lastStrategy
-                val newArgs = args ?: lastArgs
-                val newSites = bypassedSites ?: lastBypassedSites
+                val dataStoreManager = DataStoreManager(applicationContext)
+                val currentPrefs = dataStoreManager.getAllSettingsSnapshot()
 
-                val configChanged = isRunning && (
-                    newStrategy != lastStrategy ||
-                    newArgs != lastArgs ||
-                    newSites != lastBypassedSites
+                val newStrategy = strategy ?: lastStrategy ?: (currentPrefs[DataStoreManager.SELECTED_STRATEGY] as? String) ?: "Auto (Recommended)"
+                val newArgs = args ?: lastArgs ?: (currentPrefs[DataStoreManager.CUSTOM_ARGS] as? String) ?: ""
+                val newSites = bypassedSites ?: lastBypassedSites ?: ArrayList((currentPrefs[DataStoreManager.CUSTOM_HOST_LIST] as? String)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList())
+
+                val currentEnableYoutubeWs = (currentPrefs[DataStoreManager.ENABLE_YOUTUBE_WS] as? Boolean) ?: true
+                val currentEnableQuic = (currentPrefs[DataStoreManager.ENABLE_QUIC] as? Boolean) ?: false
+                val currentEnableIpv6 = (currentPrefs[DataStoreManager.ENABLE_IPV6] as? Boolean) ?: false
+                val currentDnsServer = (currentPrefs[DataStoreManager.DNS_SERVER] as? String) ?: "1.1.1.1"
+                val currentProxyHost = (currentPrefs[DataStoreManager.PROXY_HOST] as? String) ?: Config.DEFAULT_PROXY_HOST
+                val currentProxyPort = ((currentPrefs[DataStoreManager.PROXY_PORT] as? String) ?: Config.DEFAULT_PROXY_PORT).toIntOrNull() ?: 1080
+                val currentRunMode = (currentPrefs[DataStoreManager.RUN_MODE] as? String) ?: "VPN"
+                val currentExcludeSelf = (currentPrefs[DataStoreManager.EXCLUDE_SELF] as? Boolean) ?: true
+                val currentAllowedApps = (currentPrefs[DataStoreManager.ALLOWED_APPS] as? Set<*>)?.mapNotNull { it as? String } ?: emptyList()
+
+                val targetConfig = Config.SessionConfig(
+                    strategy = newStrategy,
+                    customArgs = newArgs,
+                    bypassedSites = newSites,
+                    enableYoutubeWs = currentEnableYoutubeWs,
+                    enableQuic = currentEnableQuic,
+                    enableIpv6 = currentEnableIpv6,
+                    dnsServer = currentDnsServer,
+                    proxyHost = currentProxyHost,
+                    proxyPort = currentProxyPort,
+                    runMode = currentRunMode,
+                    excludeSelf = currentExcludeSelf,
+                    allowedApps = currentAllowedApps
                 )
 
-                if (isRunning && !isPaused && !configChanged) {
-                    Log.d("DpiVpnService", "VPN already running with same config")
+                val configChanged = isRunning && (activeSessionConfig != targetConfig || isError)
+
+                if (isRunning && !isPaused && !configChanged && !isReapply) {
+                    AppLogger.d("DpiVpnService", "VPN already running with active session snapshot")
                     updateVpnState(isRunning, isPaused, isConnecting, isDisconnecting, isError, startTime)
                     return@withLock
                 }
 
                 if (isRunning || isPaused || vpnInterface != null || proxy.isRunning() || tunnel.isRunning()) {
-                    Log.d("DpiVpnService", "Restarting VPN engine for strategy/config change: $newStrategy")
-                    stopVpnInternal("Strategy change")
+                    AppLogger.i("DpiVpnService", "[CONFIG] Restarting VPN engine for configuration re-apply / strategy change: $newStrategy")
+                    stopVpnInternal("Strategy/Config change")
                 }
 
                 isError = false
@@ -197,27 +234,27 @@ class DpiVpnService : VpnService() {
 
     private suspend fun startVpnInternal(strategyIn: String?, argsIn: String?, bypassedSitesIn: ArrayList<String>?) = withContext(Dispatchers.IO) {
         val dataStoreManager = DataStoreManager(applicationContext)
-        val prefs = dataStoreManager.getAllSettings().first()
+        val prefs = dataStoreManager.getAllSettingsSnapshot()
         
-        val runMode = prefs[DataStoreManager.RUN_MODE] ?: "VPN"
+        val runMode = (prefs[DataStoreManager.RUN_MODE] as? String) ?: "VPN"
         
-        lastStrategy = strategyIn ?: prefs[DataStoreManager.SELECTED_STRATEGY] ?: "Auto (Recommended)"
-        lastArgs = argsIn ?: prefs[DataStoreManager.CUSTOM_ARGS] ?: ""
-        lastBypassedSites = bypassedSitesIn ?: ArrayList(prefs[DataStoreManager.CUSTOM_HOST_LIST]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList())
+        lastStrategy = strategyIn ?: (prefs[DataStoreManager.SELECTED_STRATEGY] as? String) ?: "Auto (Recommended)"
+        lastArgs = argsIn ?: (prefs[DataStoreManager.CUSTOM_ARGS] as? String) ?: ""
+        lastBypassedSites = bypassedSitesIn ?: ArrayList((prefs[DataStoreManager.CUSTOM_HOST_LIST] as? String)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList())
         
         val mtu = 1400 
-        val enableIpv6 = prefs[DataStoreManager.ENABLE_IPV6] ?: false
-        val excludeSelf = prefs[DataStoreManager.EXCLUDE_SELF] ?: true
+        val enableIpv6 = (prefs[DataStoreManager.ENABLE_IPV6] as? Boolean) ?: false
+        val excludeSelf = (prefs[DataStoreManager.EXCLUDE_SELF] as? Boolean) ?: true
         
-        val host = prefs[DataStoreManager.PROXY_HOST] ?: Config.DEFAULT_PROXY_HOST
-        val portStr = prefs[DataStoreManager.PROXY_PORT] ?: Config.DEFAULT_PROXY_PORT
+        val host = (prefs[DataStoreManager.PROXY_HOST] as? String) ?: Config.DEFAULT_PROXY_HOST
+        val portStr = (prefs[DataStoreManager.PROXY_PORT] as? String) ?: Config.DEFAULT_PROXY_PORT
         val port = try { portStr.toInt() } catch(_: Exception) { 1080 }
 
-        val enableQuic = prefs[DataStoreManager.ENABLE_QUIC] ?: false
-        val globalDns = prefs[DataStoreManager.DNS_SERVER] ?: "1.1.1.1"
+        val enableQuic = (prefs[DataStoreManager.ENABLE_QUIC] as? Boolean) ?: false
+        val globalDns = (prefs[DataStoreManager.DNS_SERVER] as? String) ?: "1.1.1.1"
 
         // Resolve Custom Strategy DNS Override if present
-        val customStrategiesJson = prefs[DataStoreManager.CUSTOM_STRATEGIES_JSON]
+        val customStrategiesJson = prefs[DataStoreManager.CUSTOM_STRATEGIES_JSON] as? String
         var customDnsOverride: String? = null
         val parsedCustomStrategies = mutableListOf<Config.CustomStrategy>()
         if (!customStrategiesJson.isNullOrBlank()) {
@@ -259,7 +296,7 @@ class DpiVpnService : VpnService() {
         }
         val effectiveDns = customDnsOverride ?: globalDns
 
-        val mapJsonStr = prefs[DataStoreManager.STRATEGY_FAKE_SNI_MAP]
+        val mapJsonStr = prefs[DataStoreManager.STRATEGY_FAKE_SNI_MAP] as? String
         val strategyFakeSniMap = mutableMapOf<String, String>()
         if (!mapJsonStr.isNullOrBlank()) {
             try {
@@ -272,8 +309,33 @@ class DpiVpnService : VpnService() {
                 }
             } catch (_: Exception) {}
         }
-        val fakeSniPool = prefs[DataStoreManager.FAKE_SNI_POOL]?.toList() ?: listOf("google.com", "yandex.ru")
-        val enableYoutubeWs = prefs[DataStoreManager.ENABLE_YOUTUBE_WS] ?: true
+        val fakeSniPool = (prefs[DataStoreManager.FAKE_SNI_POOL] as? Set<*>)?.mapNotNull { it as? String } ?: listOf("google.com", "yandex.ru")
+        val enableYoutubeWs = (prefs[DataStoreManager.ENABLE_YOUTUBE_WS] as? Boolean) ?: true
+
+        lastEnableYoutubeWs = enableYoutubeWs
+        lastEnableQuic = enableQuic
+        lastEnableIpv6 = enableIpv6
+        lastDnsServer = effectiveDns
+        lastProxyHost = host
+        lastProxyPort = port
+        lastRunMode = runMode
+
+        val allowedAppsList = (prefs[DataStoreManager.ALLOWED_APPS] as? Set<*>)?.mapNotNull { it as? String } ?: emptyList()
+
+        activeSessionConfig = Config.SessionConfig(
+            strategy = lastStrategy!!,
+            customArgs = lastArgs!!,
+            bypassedSites = lastBypassedSites!!,
+            enableYoutubeWs = enableYoutubeWs,
+            enableQuic = enableQuic,
+            enableIpv6 = enableIpv6,
+            dnsServer = effectiveDns,
+            proxyHost = host,
+            proxyPort = port,
+            runMode = runMode,
+            excludeSelf = excludeSelf,
+            allowedApps = allowedAppsList
+        )
 
         val resolvedFakeSni = Config.resolveFakeSni(lastStrategy!!, strategyFakeSniMap, fakeSniPool)
         val strategyArgs = Config.getStrategyArgs(lastStrategy!!, lastArgs!!, resolvedFakeSni, enableQuic, parsedCustomStrategies, enableYoutubeWs)
@@ -344,7 +406,7 @@ class DpiVpnService : VpnService() {
             if (lastBypassedSites!!.isNotEmpty()) {
                 hostlistFile.writeText(lastBypassedSites!!.joinToString("\n"))
             }
-            
+
             vpnWorkJob = serviceScope.launch(Dispatchers.IO) {
                 AppLogger.i("VPN", "Bypass Work Job started. Mode: $runMode, Strategy: $lastStrategy")
                 
@@ -382,8 +444,10 @@ class DpiVpnService : VpnService() {
                 val tunnelLaunch = launch {
                     if (!waitForProxy(host, port)) {
                         Log.e("DpiVpnService", "Proxy failed to start in time on $host:$port, aborting")
-                        isError = true
-                        stopVpnAsync("Proxy timeout")
+                        if (!isStopping.get()) {
+                            isError = true
+                            stopVpnAsync("Proxy timeout")
+                        }
                         return@launch
                     }
                     
@@ -505,25 +569,25 @@ class DpiVpnService : VpnService() {
     }
 
     private suspend fun waitForProxy(host: String, port: Int): Boolean {
-        var attempts = 40
+        var attempts = 100
         val startWait = System.currentTimeMillis()
         while (attempts-- > 0) {
             if (proxy.isRunning()) {
                 try {
                     withContext(Dispatchers.IO) {
                         Socket().use { socket ->
-                            socket.connect(InetSocketAddress(host, port), 500)
+                            socket.connect(InetSocketAddress(host, port), 200)
                         }
                     }
                     Log.d("DpiVpnService", "Proxy ready after ${System.currentTimeMillis() - startWait}ms")
                     return true
                 } catch (e: Exception) {
-                    if (attempts % 10 == 0) {
+                    if (attempts % 25 == 0) {
                         Log.d("DpiVpnService", "Waiting for proxy on $host:$port... (${e.message})")
                     }
                 }
             }
-            delay(100.milliseconds)
+            delay(20.milliseconds)
         }
         return false
     }
@@ -547,11 +611,11 @@ class DpiVpnService : VpnService() {
               udp: udp
 
             misc:
-              task-stack-size: 163840
+              task-stack-size: 262144
               connect-timeout: 10000
               tcp-read-write-timeout: 120000
               udp-read-write-timeout: 60000
-              tcp-buffer-size: 262144
+              tcp-buffer-size: 65536
               udp-recv-buffer-size: 524288
               max-session-count: 16384
               block-quic: ${!enableQuic}
@@ -569,33 +633,35 @@ class DpiVpnService : VpnService() {
         }
     }
 
-    private suspend fun stopVpnInternal(reason: String) {
+    private suspend fun stopVpnInternal(reason: String) = withContext(Dispatchers.IO + NonCancellable) {
         Log.d("DpiVpnService", "stopVpnInternal: reason=$reason")
+        isStopping.set(true)
         healthCheckJob?.cancel()
         healthCheckJob = null
         
-        vpnWorkJob?.cancel()
+        val jobToCancel = vpnWorkJob
         vpnWorkJob = null
+        jobToCancel?.cancel()
 
-        withContext(Dispatchers.IO) {
-            tunnel.stop()
-            proxy.stop()
-            
-            var wait = 0
-            while ((proxy.isRunning() || tunnel.isRunning()) && wait < 30) {
-                delay(100)
-                wait++
-            }
-            
-            if (proxy.isRunning()) {
-                Log.w("DpiVpnService", "Proxy still running, forcing close")
-                proxy.forceClose()
-            }
-            
-            jniSetVpnService(null)
-            jniCleanup()
-            proxy.cleanup()
+        tunnel.stop()
+        proxy.stop()
+        
+        var wait = 0
+        while ((proxy.isRunning() || tunnel.isRunning()) && wait < 40) {
+            delay(50.milliseconds)
+            wait++
         }
+        
+        if (proxy.isRunning()) {
+            Log.w("DpiVpnService", "Proxy still running, forcing close")
+            proxy.forceClose()
+        }
+
+        jobToCancel?.join()
+        
+        jniSetVpnService(null)
+        jniCleanup()
+        proxy.cleanup()
 
         try {
             vpnInterface?.close()
@@ -611,6 +677,7 @@ class DpiVpnService : VpnService() {
         } catch (_: Exception) {}
         wakeLock = null
 
+        activeSessionConfig = null
         isRunning = false
         isPaused = false
         isConnecting = false
@@ -621,20 +688,7 @@ class DpiVpnService : VpnService() {
         Log.d("DpiVpnService", "stopVpnAsync: reason=$reason")
         
         vpnLock.withLock {
-            if (isStopping.getAndSet(true)) return@withLock
-            
-            if (!isRunning && !isPaused && !isConnecting && vpnInterface == null) {
-                isRunning = false
-                isPaused = false
-                isConnecting = false
-                isDisconnecting = false
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                isStopping.set(false)
-                return@withLock
-            }
-            
-            Log.d("DpiVpnService", "Stopping VPN... (Lock acquired)")
+            Log.d("DpiVpnService", "Stopping VPN... (Lock acquired, reason=$reason)")
             
             isDisconnecting = true
             updateVpnState(isRunning, isPaused, isConnecting, true, isError, startTime)
@@ -727,18 +781,18 @@ class DpiVpnService : VpnService() {
 
     override fun onDestroy() {
         Log.d("DpiVpnService", "Service onDestroy")
-        handleStop("Destroyed")
         try {
             unregisterReceiver(queryReceiver)
         } catch(_: Exception) {}
         
-        serviceScope.launch {
-            vpnLock.withLock {
-                jniSetVpnService(null)
-                jniCleanup()
+        runBlocking {
+            withContext(Dispatchers.IO + NonCancellable) {
+                vpnLock.withLock {
+                    stopVpnInternal("Destroyed")
+                }
             }
-            serviceJob.cancel()
         }
+        serviceJob.cancel()
         super.onDestroy()
     }
 }

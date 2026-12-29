@@ -66,14 +66,16 @@ static inline int unie(int e)
     #define LOG_E ANDROID_LOG_ERROR
     #define LOG_S ANDROID_LOG_DEBUG
     #define LOG_L ANDROID_LOG_VERBOSE
-    #ifdef NDEBUG
-        #define LOG(s, ...) do {} while(0)
-        #define LOG_ENABLED 0
-    #else
-        #define LOG(s, ...) \
-            __android_log_print(s, "proxy", __VA_ARGS__)
-        #define LOG_ENABLED (params.debug >= 0)
-    #endif
+    void android_forward_native_log(int priority, const char* tag, const char* message);
+    #define LOG(s, ...) do { \
+        if (params.debug >= 0 || (s) == ANDROID_LOG_ERROR || (s) == ANDROID_LOG_WARN || (s) == ANDROID_LOG_INFO) { \
+            __android_log_print(s, "proxy", __VA_ARGS__); \
+            char _log_buf[1024]; \
+            snprintf(_log_buf, sizeof(_log_buf), __VA_ARGS__); \
+            android_forward_native_log(s, "proxy", _log_buf); \
+        } \
+    } while(0)
+    #define LOG_ENABLED (params.debug >= 0)
 #else
     #define LOG_E -1
     #define LOG_S 1

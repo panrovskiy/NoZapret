@@ -33,6 +33,7 @@ fun StrategyInfoDialog(
     strategyName: String,
     customArgs: String,
     enableQuic: Boolean = true,
+    enableYoutubeWs: Boolean = true,
     effectiveDns: String = "1.1.1.1",
     testStat: Triple<Int, Int, Int>? = null,
     testResults: Map<String, MainViewModel.TlsTestResult>? = null,
@@ -54,7 +55,7 @@ fun StrategyInfoDialog(
     val effectiveCustomDns = customStrat?.customDns ?: effectiveDns
 
     val resolvedArgs = try {
-        val args = Config.getStrategyArgs(strategyName, effectiveUserArgs, effectiveFakeSni, enableQuic, customStrategies)
+        val args = Config.getStrategyArgs(strategyName, effectiveUserArgs, effectiveFakeSni, enableQuic, customStrategies, enableYoutubeWs)
         if (args.isNotEmpty()) args.joinToString(" ") else null
     } catch (_: Exception) {
         null

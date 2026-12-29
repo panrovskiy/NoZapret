@@ -36,10 +36,14 @@ static std::atomic<bool> g_tunnel_running{false};
 static std::mutex g_proxy_mutex;
 static std::condition_variable g_proxy_cv;
 static std::mutex g_tunnel_mutex;
+static std::condition_variable g_tunnel_cv;
 
 static std::mutex g_vpn_service_mutex;
 static std::unique_ptr<GlobalRef> g_vpn_service;
 static jmethodID g_protect_method = nullptr;
+
+static jclass g_app_logger_class = nullptr;
+static jmethodID g_on_native_log_method = nullptr;
 
 static JNIEnv* get_jni_env(bool* attached) {
     JavaVM* jvm = g_jvm.load();
@@ -74,13 +78,56 @@ Java_com_example_nozapret_core_HevSocks5Tunnel_jniIsRunning([[maybe_unused]] JNI
 
 jint JNI_OnLoad(JavaVM *vm, [[maybe_unused]] void *reserved) {
     g_jvm.store(vm);
-    log_info(LOG_TAG, "JNI_OnLoad: JavaVM cached");
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK) {
+        jclass local_cls = env->FindClass("com/example/nozapret/core/AppLogger");
+        if (local_cls) {
+            g_app_logger_class = (jclass)env->NewGlobalRef(local_cls);
+            g_on_native_log_method = env->GetStaticMethodID(g_app_logger_class, "onNativeLog", "(ILjava/lang/String;Ljava/lang/String;)V");
+            env->DeleteLocalRef(local_cls);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    }
+    log_info(LOG_TAG, "JNI_OnLoad: JavaVM and AppLogger cached");
     return JNI_VERSION_1_6;
+}
+
+extern "C" __attribute__((visibility("default")))
+void android_forward_native_log(int priority, const char* tag, const char* message) {
+    if (!tag || !message) return;
+    JavaVM* jvm = g_jvm.load();
+    if (!jvm || !g_app_logger_class || !g_on_native_log_method) return;
+
+    JNIEnv* env = nullptr;
+    // ONLY forward if current thread is ALREADY attached to JVM (GetEnv == JNI_OK).
+    // NEVER call AttachCurrentThread/DetachCurrentThread on C coroutine threads.
+    if (jvm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK && env) {
+        if (env->ExceptionCheck()) return;
+        jstring jtag = env->NewStringUTF(tag);
+        jstring jmsg = env->NewStringUTF(message);
+        if (jtag && jmsg) {
+            env->CallStaticVoidMethod(g_app_logger_class, g_on_native_log_method, (jint)priority, jtag, jmsg);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        if (jtag) env->DeleteLocalRef(jtag);
+        if (jmsg) env->DeleteLocalRef(jmsg);
+    }
 }
 
 __attribute__((visibility("default")))
 int android_protect_tunnel_socket(int fd) {
     if (fd < 0) return -1;
+
+    {
+        std::lock_guard<std::mutex> lock(g_vpn_service_mutex);
+        if (!g_vpn_service || !g_protect_method) {
+            return 0;
+        }
+    }
 
     // Inspect socket to prevent protecting local/loopback/listening sockets.
     // Protecting loopback sockets causes VpnService.protect() to bind them to physical interfaces (wlan0/rmnet0),
@@ -346,14 +393,37 @@ Java_com_example_nozapret_core_ByeDpiProxy_jniForceClose([[maybe_unused]] JNIEnv
 
 JNIEXPORT jint JNICALL
 Java_com_example_nozapret_core_HevSocks5Tunnel_TProxyStartService(JNIEnv *env, [[maybe_unused]] jobject thiz, jstring config_path, jint fd) {
-    std::unique_lock<std::mutex> lock(g_tunnel_mutex);
-
-    if (g_tunnel_running.exchange(true)) {
-        log_warn(LOG_TAG, "TProxyStartService: Tunnel already running");
+    if (!config_path) {
+        log_error(LOG_TAG, "TProxyStartService: config_path is null");
         return -1;
     }
 
+    std::unique_lock<std::mutex> lock(g_tunnel_mutex);
+
+    if (g_tunnel_running.load()) {
+        log_warn(LOG_TAG, "TProxyStartService: Tunnel currently running, stopping previous instance and waiting...");
+        hev_socks5_tunnel_quit();
+
+        bool exited = g_tunnel_cv.wait_for(lock, std::chrono::milliseconds(3000), []{
+            return !g_tunnel_running.load();
+        });
+
+        if (!exited || g_tunnel_running.load()) {
+            log_error(LOG_TAG, "TProxyStartService: Timed out waiting for previous tunnel instance to exit!");
+            return -1;
+        }
+    }
+
+    g_tunnel_running.store(true);
+
     const char *path = env->GetStringUTFChars(config_path, nullptr);
+    if (!path) {
+        log_error(LOG_TAG, "TProxyStartService: Failed to get path string");
+        g_tunnel_running.store(false);
+        g_tunnel_cv.notify_all();
+        return -1;
+    }
+
     log_info(LOG_TAG, "TProxyStartService: Starting hev_socks5_tunnel_main");
 
     lock.unlock();
@@ -370,7 +440,8 @@ Java_com_example_nozapret_core_HevSocks5Tunnel_TProxyStartService(JNIEnv *env, [
     lock.lock();
     log_info(LOG_TAG, "TProxyStartService: hev_socks5_tunnel_main returned " + std::to_string(res));
 
-    g_tunnel_running = false;
+    g_tunnel_running.store(false);
+    g_tunnel_cv.notify_all();
     return res;
 }
 

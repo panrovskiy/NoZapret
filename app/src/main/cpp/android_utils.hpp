@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 int android_protect_tunnel_socket(int fd);
+void android_forward_native_log(int priority, const char* tag, const char* message);
 
 #ifdef __cplusplus
 }
@@ -102,26 +103,32 @@ private:
 
 inline void log_error(const char* tag, const char* message) {
     __android_log_print(ANDROID_LOG_ERROR, tag, "%s", message);
+    android_forward_native_log(ANDROID_LOG_ERROR, tag, message);
 }
 
 inline void log_info(const char* tag, const char* message) {
     __android_log_print(ANDROID_LOG_INFO, tag, "%s", message);
+    android_forward_native_log(ANDROID_LOG_INFO, tag, message);
 }
 
 inline void log_warn(const char* tag, const char* message) {
     __android_log_print(ANDROID_LOG_WARN, tag, "%s", message);
+    android_forward_native_log(ANDROID_LOG_WARN, tag, message);
 }
 
 inline void log_error(const char* tag, const std::string& message) {
     __android_log_print(ANDROID_LOG_ERROR, tag, "%s", message.c_str());
+    android_forward_native_log(ANDROID_LOG_ERROR, tag, message.c_str());
 }
 
 inline void log_info(const char* tag, const std::string& message) {
     __android_log_print(ANDROID_LOG_INFO, tag, "%s", message.c_str());
+    android_forward_native_log(ANDROID_LOG_INFO, tag, message.c_str());
 }
 
 inline void log_warn(const char* tag, const std::string& message) {
     __android_log_print(ANDROID_LOG_WARN, tag, "%s", message.c_str());
+    android_forward_native_log(ANDROID_LOG_WARN, tag, message.c_str());
 }
 
 } // namespace android_utils

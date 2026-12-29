@@ -191,13 +191,15 @@ void load_cache(struct mphdr *hdr, FILE *in, struct desync_params *dp)
         
         int bitlen;
         uint16_t port;
+        intmax_t temp_time = 0;
         time_t cache_time;
         
         int c = fscanf(in, "0 %39s %d %hu %jd %255s\n", 
-            addr_str, &bitlen, &port, &cache_time, host);
+            addr_str, &bitlen, &port, &temp_time, host);
         if (c < 1) {
             return;
         }
+        cache_time = (time_t)temp_time;
         struct cache_key key = { 0 };
         int key_size = (int)offsetof(struct cache_key, ip.v4);
         bitlen += key_size * 8;

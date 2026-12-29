@@ -42,18 +42,23 @@
 #endif
 
 
+#include <pthread.h>
+
 int server_fd = -1;
+static pthread_mutex_t pool_mutex = PTHREAD_MUTEX_INITIALIZER;
 static struct poolhd *current_pool = NULL;
 
 static void on_cancel(int sig) {
     int fd = server_fd;
-    if (fd > 0) {
+    if (fd >= 0) {
         shutdown(fd, SHUT_RDWR);
     }
+    pthread_mutex_lock(&pool_mutex);
     if (current_pool) {
         current_pool->brk = 1;
         byedpi_wakeup(current_pool);
     }
+    pthread_mutex_unlock(&pool_mutex);
 }
 
 void dump_all_cache(void);
@@ -143,7 +148,7 @@ static inline int nb_socket_remote(int domain, int type)
 
 static inline int nb_socket(int domain, int type)
 {
-    return nb_socket_remote(domain, type);
+    return nb_socket_local(domain, type);
 }
 
 
@@ -667,11 +672,13 @@ static int on_accept(struct poolhd *pool, struct eval *val, int et)
         #endif
         if (c < 0) {
             if (get_e() == EAGAIN ||
-                    get_e() == EINPROGRESS)
+                get_e() == EWOULDBLOCK ||
+                get_e() == EINPROGRESS ||
+                get_e() == ECONNABORTED ||
+                get_e() == EINTR)
                 break;
             uniperror("accept");
-            pool->brk = 1;
-            return -1;
+            break;
         }
         LOG(LOG_S, "accept: fd=%d\n", c);
         #ifndef __linux__
@@ -1116,9 +1123,14 @@ int start_event_loop(int srvfd)
         if (srvfd_to_close >= 0) close(srvfd_to_close);
         return -1;
     }
+    pthread_mutex_lock(&pool_mutex);
     current_pool = pool;
+    pthread_mutex_unlock(&pool_mutex);
+
     if (!add_event(pool, &on_accept, srvfd, POLLIN)) {
+        pthread_mutex_lock(&pool_mutex);
         current_pool = NULL;
+        pthread_mutex_unlock(&pool_mutex);
         destroy_pool(pool);
         server_fd = -1;
         if (srvfd_to_close >= 0) close(srvfd_to_close);
@@ -1127,12 +1139,15 @@ int start_event_loop(int srvfd)
     loop_event(pool);
     
     LOG(LOG_S, "exit\n");
+    pthread_mutex_lock(&pool_mutex);
     current_pool = NULL;
+    pthread_mutex_unlock(&pool_mutex);
     destroy_pool(pool);
-    if (srvfd_to_close >= 0) {
-        close(srvfd_to_close);
-    }
+    int fd_to_close = server_fd;
     server_fd = -1;
+    if (fd_to_close >= 0) {
+        close(fd_to_close);
+    }
     return 0;
 }
 
@@ -1154,6 +1169,9 @@ int listen_socket(const union sockaddr_u *srv)
         close(srvfd);
         return -1;
     }
+#ifdef SO_REUSEPORT
+    setsockopt(srvfd, SOL_SOCKET, SO_REUSEPORT, (char *)&opt, sizeof(opt));
+#endif
     if (bind(srvfd, &srv->sa, SA_SIZE(srv)) < 0) {
         uniperror("bind");  
         close(srvfd);

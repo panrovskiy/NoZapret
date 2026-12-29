@@ -238,6 +238,10 @@ fun MainScreen(viewModel: MainViewModel) {
     }
 
     fun onToggleVpn() {
+        if (viewModel.isConnecting || viewModel.isDisconnecting) {
+            Log.d("MainActivity", "[VPN] Toggle ignored - transition in progress (connecting=${viewModel.isConnecting}, disconnecting=${viewModel.isDisconnecting})")
+            return
+        }
         if (viewModel.bypassedSites.isEmpty()) {
             showNoSitesWarning = true
             return
@@ -736,6 +740,7 @@ fun MainScreen(viewModel: MainViewModel) {
                 strategyName = name,
                 customArgs = viewModel.customArgs,
                 enableQuic = viewModel.enableQuic,
+                enableYoutubeWs = viewModel.enableYoutubeWs,
                 effectiveDns = viewModel.getEffectiveDnsForStrategy(name),
                 testStat = viewModel.stats[name] ?: viewModel.committedStats[name],
                 testResults = viewModel.testResults[name],

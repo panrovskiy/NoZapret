@@ -365,11 +365,11 @@ static void restore_state(struct eval *val)
 static ssize_t send_oob(int sfd, char *buffer,
         ssize_t n, long pos, const char *c)
 {
-    if (n <= (ssize_t)pos) {
+    if (pos < 0 || n <= (ssize_t)pos) {
         return -1;
     }
     char rchar = buffer[pos];
-    buffer[pos] = c[1] ? c[0] : 'a';
+    buffer[pos] = (c && c[1]) ? c[0] : 'a';
     
     ssize_t len = send(sfd, buffer, (size_t)(pos + 1), MSG_OOB);
     buffer[pos] = rchar;
@@ -487,6 +487,7 @@ static void tamp(char *buffer, size_t bfsize, ssize_t *n,
 ssize_t desync(struct poolhd *pool, 
         struct eval *val, struct buffer *buff, ssize_t *np, bool *wait)
 {
+    if (!val || !val->pair || !val->pair->dp) return -1;
     struct desync_params dp = *val->pair->dp;
     struct proto_info info = { 0 };
     

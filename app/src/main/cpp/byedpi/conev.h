@@ -130,6 +130,8 @@ struct poolhd {
 
 struct poolhd *init_pool(int count);
 
+uint64_t get_time_ms(void);
+
 struct eval *add_event(struct poolhd *pool, evcb_t cb, int fd, int e);
 
 struct eval *add_pair(struct poolhd *pool, struct eval *val, int sfd, int e);

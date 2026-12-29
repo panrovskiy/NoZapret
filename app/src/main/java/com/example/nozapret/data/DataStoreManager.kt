@@ -5,7 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.concurrent.ConcurrentHashMap
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -13,6 +15,8 @@ class DataStoreManager(context: Context) {
     private val dataStore = context.dataStore
 
     companion object {
+        private val inMemoryCache = ConcurrentHashMap<Preferences.Key<*>, Any>()
+
         val SELECTED_STRATEGY = stringPreferencesKey("selected_strategy")
         val CUSTOM_ARGS = stringPreferencesKey("custom_args")
         val DNS_SERVER = stringPreferencesKey("dns_server")
@@ -43,11 +47,32 @@ class DataStoreManager(context: Context) {
     }
 
     suspend fun <T> saveSetting(key: Preferences.Key<T>, value: T) {
+        if (value == null) {
+            inMemoryCache.remove(key)
+        } else {
+            inMemoryCache[key] = value
+        }
         dataStore.edit { it[key] = value }
     }
 
+    @Suppress("UNCHECKED_CAST")
+    fun <T> getCachedValue(key: Preferences.Key<T>): T? {
+        return inMemoryCache[key] as? T
+    }
+
+    suspend fun getAllSettingsSnapshot(): Map<Preferences.Key<*>, Any> {
+        val diskPrefs = dataStore.data.first().asMap().toMutableMap()
+        for ((key, value) in inMemoryCache) {
+            diskPrefs[key] = value
+        }
+        return diskPrefs
+    }
+
     fun <T> getSetting(key: Preferences.Key<T>, defaultValue: T): Flow<T> {
-        return dataStore.data.map { it[key] ?: defaultValue }
+        return dataStore.data.map { prefs ->
+            @Suppress("UNCHECKED_CAST")
+            (inMemoryCache[key] as? T) ?: prefs[key] ?: defaultValue
+        }
     }
 
     fun getAllSettings(): Flow<Preferences> {

@@ -1,7 +1,5 @@
 package com.example.nozapret.core
 
-import android.util.Log
-
 class HevSocks5Tunnel {
     companion object {
         private var isLoaded = false
@@ -12,7 +10,7 @@ class HevSocks5Tunnel {
                     System.loadLibrary("byedpi")
                     isLoaded = true
                 } catch (e: UnsatisfiedLinkError) {
-                    Log.e("HevSocks5Tunnel", "Native library byedpi (with TProxy) not found: ${e.message}")
+                    AppLogger.e("HevSocks5Tunnel", "Native library byedpi (with TProxy) not found: ${e.message}")
                 }
             }
         }

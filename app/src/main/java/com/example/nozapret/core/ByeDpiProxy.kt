@@ -1,7 +1,5 @@
 package com.example.nozapret.core
 
-import android.util.Log
-
 class ByeDpiProxy {
     
     companion object {
@@ -12,7 +10,7 @@ class ByeDpiProxy {
                     System.loadLibrary("byedpi")
                     isLoaded = true
                 } catch (e: UnsatisfiedLinkError) {
-                    Log.e("ByeDpiProxy", "Native library byedpi not found: ${e.message}")
+                    AppLogger.e("ByeDpiProxy", "Native library byedpi not found: ${e.message}")
                 }
             }
         }
@@ -22,14 +20,13 @@ class ByeDpiProxy {
         loadLibrary()
     }
 
-
     fun start(args: Array<String>): Int {
-        Log.d("ByeDpiProxy", "Starting proxy with args: ${args.joinToString(" ")}")
+        AppLogger.d("ByeDpiProxy", "Starting proxy with args: ${args.joinToString(" ")}")
         return if (isLoaded) {
             try {
                 jniStartProxy(args)
             } catch (e: Exception) {
-                Log.e("ByeDpiProxy", "Exception in jniStartProxy", e)
+                AppLogger.e("ByeDpiProxy", "Exception in jniStartProxy", e)
                 -1
             }
         } else {
@@ -38,21 +35,21 @@ class ByeDpiProxy {
     }
 
     fun stop() {
-        Log.d("ByeDpiProxy", "Stopping proxy")
+        AppLogger.d("ByeDpiProxy", "Stopping proxy")
         if (isLoaded) {
             jniStopProxy()
         }
     }
 
     fun cleanup() {
-        Log.d("ByeDpiProxy", "Cleaning up native proxy state")
+        AppLogger.d("ByeDpiProxy", "Cleaning up native proxy state")
         if (isLoaded) {
             jniCleanup()
         }
     }
     
     fun forceClose(): Int {
-        Log.d("ByeDpiProxy", "Force closing proxy")
+        AppLogger.d("ByeDpiProxy", "Force closing proxy")
         return if (isLoaded) {
             jniForceClose()
         } else {

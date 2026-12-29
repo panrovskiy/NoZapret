@@ -51,7 +51,7 @@ fun LogViewer(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Diagnostics, 1 = Raw Logs
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredLines by remember(searchQuery) {
+    val filteredLines by remember(logLines.size, searchQuery) {
         derivedStateOf {
             logLines.filter { line ->
                 searchQuery.isBlank() || line.contains(searchQuery.trim(), ignoreCase = true)
@@ -59,8 +59,21 @@ fun LogViewer(
         }
     }
 
+    val isAtBottom by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val visibleItemsInfo = layoutInfo.visibleItemsInfo
+            if (layoutInfo.totalItemsCount == 0) {
+                true
+            } else {
+                val lastVisibleItem = visibleItemsInfo.lastOrNull()
+                lastVisibleItem != null && lastVisibleItem.index >= layoutInfo.totalItemsCount - 3
+            }
+        }
+    }
+
     LaunchedEffect(filteredLines.size, selectedTab) {
-        if (selectedTab == 1 && filteredLines.isNotEmpty()) {
+        if (selectedTab == 1 && filteredLines.isNotEmpty() && isAtBottom) {
             listState.scrollToItem(filteredLines.size - 1)
         }
     }

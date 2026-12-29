@@ -223,6 +223,8 @@ class SettingsManager(private val application: Application, private val scope: C
     }
 
     fun updateEnableYoutubeWs(value: Boolean) {
+        if (enableYoutubeWs == value) return
+        com.example.nozapret.core.AppLogger.i("CONFIG", "[CONFIG] updateEnableYoutubeWs: $enableYoutubeWs -> $value")
         enableYoutubeWs = value
         save(DataStoreManager.ENABLE_YOUTUBE_WS, value)
     }
@@ -529,7 +531,12 @@ class SettingsManager(private val application: Application, private val scope: C
 
     private fun <T> save(key: Preferences.Key<T>, value: T) {
         scope.launch(Dispatchers.IO) {
-            dataStoreManager.saveSetting(key, value)
+            try {
+                dataStoreManager.saveSetting(key, value)
+                com.example.nozapret.core.AppLogger.d("CONFIG", "[CONFIG] Saved setting ${key.name} = $value")
+            } catch (e: Exception) {
+                com.example.nozapret.core.AppLogger.e("CONFIG", "[CONFIG] Failed to save setting ${key.name}: ${e.message}", throwable = e)
+            }
         }
     }
 }

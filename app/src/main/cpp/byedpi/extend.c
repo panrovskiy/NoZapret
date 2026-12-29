@@ -211,12 +211,13 @@ int socket_mod(int fd)
 
 static int reconnect(struct poolhd *pool, struct eval *val)
 {
-    assert(val->flag == FLAG_CONN);
+    if (!val || val->flag != FLAG_CONN || !val->pair) return -1;
     struct eval *client = val->pair;
     
     if (client->sq_buff) {
         if (!client->buff) {
             client->buff = buff_pop(pool, client->sq_buff->size);
+            if (!client->buff) return -1;
         }
         client->buff->lock = client->sq_buff->lock;
         memcpy(client->buff->data, client->sq_buff->data, (size_t)client->buff->lock);
@@ -355,6 +356,7 @@ static void swop_groups(struct desync_params *dpc, struct desync_params *dpn)
 
 int on_trigger(int type, struct poolhd *pool, struct eval *val, bool client_alive)
 {
+    if (!val || !val->pair || !val->pair->dp) return -1;
     struct eval *lav = val->pair;
     
     bool before_req = !lav->recv_count && !val->recv_count;
@@ -417,9 +419,11 @@ int on_trigger(int type, struct poolhd *pool, struct eval *val, bool client_aliv
 
 static int on_torst(struct poolhd *pool, struct eval *val)
 {
+    if (!val) return -1;
     if (on_trigger(DETECT_TORST, pool, val, 1) == 0) {
         return 0;
     }
+    if (!val->pair) return -1;
     struct linger l = { .l_onoff = 1 };
     if (setsockopt(val->pair->fd, SOL_SOCKET,
             SO_LINGER, (char *)&l, sizeof(l)) < 0) {
@@ -431,12 +435,13 @@ static int on_torst(struct poolhd *pool, struct eval *val)
 
 static int on_fin(struct poolhd *pool, struct eval *val)
 {
+    if (!val) return -1;
     bool is_client = val->flag != FLAG_CONN;
     
     if (is_client) {
         val = val->pair;
     }
-    if (!val || !(val->pair->mark && val->round_count <= 1)) {
+    if (!val || !val->pair || !(val->pair->mark && val->round_count <= 1)) {
         return -1;
     }
     if (on_trigger(DETECT_TLS_ERR, pool, val, !is_client) == 0) {
@@ -665,6 +670,8 @@ static void apply_wssize(int fd, struct desync_params *dp, struct eval *val)
         target_win = target_win << dp->wssize_scale;
     }
     #ifdef __linux__
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (char *)&one, sizeof(one));
     if (setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &target_win, sizeof(target_win)) < 0) {
         uniperror("setsockopt TCP_WINDOW_CLAMP");
     }
@@ -674,6 +681,10 @@ static void apply_wssize(int fd, struct desync_params *dp, struct eval *val)
         LOG(LOG_S, "wssize applied: fd=%d, window=%d, round=%d\n", fd, target_win, val->wssize_rounds);
     }
 }
+
+#ifndef TCP_QUICKACK
+#define TCP_QUICKACK 12
+#endif
 
 static void compensate_wssize_outbound(struct eval *val)
 {
@@ -688,9 +699,14 @@ static void compensate_wssize_outbound(struct eval *val)
 
     int full_win = 16777216; // 16 MB max TCP window clamp (restores full TCP window scaling auto-tuning)
     #ifdef __linux__
+    int one = 1;
+    setsockopt(outbound->fd, IPPROTO_TCP, TCP_NODELAY, (char *)&one, sizeof(one));
     if (setsockopt(outbound->fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &full_win, sizeof(full_win)) < 0) {
         uniperror("setsockopt TCP_WINDOW_CLAMP");
     }
+    // Instantly force Linux kernel to transmit a TCP Window Update ACK packet to the remote server
+    // so YouTube's server immediately resumes streaming video data without waiting 5s for window probe timer
+    setsockopt(outbound->fd, IPPROTO_TCP, TCP_QUICKACK, (char *)&one, sizeof(one));
     #endif
     outbound->wssize_compensated = true;
     LOG(LOG_S, "wssize compensated: outbound_fd=%d, restored window=%d, recv_count=%ld\n",
@@ -775,24 +791,20 @@ ssize_t tcp_send_hook(struct poolhd *pool,
             LOG(LOG_S, "desync TCP: group=%d, round=%d, fd=%d\n", client->dp->id, r, remote->fd);
             sn = desync(pool, remote, buff, n, wait);
         }
-        if (sn > 0) {
-            compensate_wssize_outbound(remote);
-        }
     }
     if (skip) {
         sn = send(remote->fd, buff->data + off, *n - off, 0);
         if (sn < 0 && get_e() == EAGAIN) {
             return 0;
         }
-        if (sn > 0) {
-            compensate_wssize_outbound(remote);
-        }
     }
     if (sn < 0) {
         uniperror("send");
         return handle_err(pool, remote, get_e());
     }
-    remote->pair->round_sent += sn;
+    if (remote->pair) {
+        remote->pair->round_sent += sn;
+    }
     return sn;
 }
 
@@ -813,6 +825,10 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
     }
     val->recv_count += n;
 
+    if (val->flag == FLAG_CONN && val->fd >= 0) {
+        compensate_wssize_outbound(val);
+    }
+
     if (val->round_sent == 0) {
         val->round_count++;
         if (val->pair) {
@@ -821,9 +837,9 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
         }
     }
     if (val->flag == FLAG_CONN && !val->round_sent) {
-        int *nr = val->pair->dp->rounds;
+        int *nr = (val->pair && val->pair->dp) ? val->pair->dp->rounds : NULL;
         
-        if (check_round(nr, val->round_count)
+        if (nr && check_round(nr, val->round_count)
                 && !check_round(nr, val->round_count + 1)
                 && cancel_setup(val)) {
             return -1;
@@ -831,18 +847,17 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
     }
     //
     if (val->flag == FLAG_CONN) {
-        if (val->pair->mark 
+        if (val->pair && val->pair->mark
                 && try_set_tls_timer(pool, val, buff->data, n)) {
             val->pair->mark = 0;
         }
         if (val->to_count >= 0 && params.timeout 
                 && (params.to_bytes_lim && val->recv_count > (ssize_t)params.to_bytes_lim)) {
-            set_timeout(val->fd, params.timeout); // Fixed: was using 0, but usually we want to reset to something or disable.
-                                                  // Wait, the original code had set_timeout(val->fd, 0).
+            set_timeout(val->fd, params.timeout);
             val->to_count = -1;
         }
         //
-        if (val->pair->sq_buff) {
+        if (val->pair && val->pair->sq_buff) {
             if (on_response(pool, val, buff->data, n) == 0) {
                 return 0;
             }

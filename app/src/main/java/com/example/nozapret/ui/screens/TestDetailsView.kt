@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -172,31 +173,37 @@ fun TestDetailsView(
                         else MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
                     )
                 ) {
-                    ListItem(
-                        headlineContent = { 
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 site, 
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            ) 
-                        },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (success && ping != null) {
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (success && ping != null && ping > 0) {
                                     val pingColor = when {
-                                        ping < 200 -> Color(0xFF4CAF50) // Green
-                                        ping < 500 -> Color(0xFFFFC107) // Yellow
-                                        else -> Color(0xFFF44336) // Red
+                                        ping < 200 -> Color(0xFF4CAF50)
+                                        ping < 500 -> Color(0xFFFFC107)
+                                        else -> Color(0xFFF44336)
                                     }
                                     Text(
                                         "${ping}ms",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = pingColor
                                     )
                                 } else if (!success) {
                                     Text(
-                                        "Timeout",
+                                        "Failed",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.error
@@ -207,60 +214,21 @@ fun TestDetailsView(
                                     if (success) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
                                     null,
                                     tint = if (success) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
-                        },
-                        supportingContent = if (success && (result.protocol != null || result.cipherSuite != null)) {
-                            {
-                                Column(modifier = Modifier.padding(top = 4.dp)) {
-                                    result.protocol?.let {
-                                        Text(
-                                            text = it,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                                        )
-                                    }
-                                    result.cipherSuite?.let {
-                                        Text(
-                                            text = it,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically, 
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    ) {
-                                        Text(
-                                            "HTTP:",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                        )
-                                        Icon(
-                                            if (result.httpSuccess) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
-                                            null,
-                                            modifier = Modifier.size(12.dp),
-                                            tint = if (result.httpSuccess) Color(0xFF4CAF50).copy(alpha = 0.8f) else MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                                        )
-                                        if (!result.httpSuccess && result.httpError != null) {
-                                            Text(
-                                                result.httpError,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else null,
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                    )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CheckRow("HTTP", result.httpCheck)
+                            CheckRow("TLS 1.2", result.tls12Check)
+                            CheckRow("TLS 1.3", result.tls13Check)
+                        }
+                    }
                 }
             }
             if (sortedSites.isEmpty()) {
@@ -276,5 +244,90 @@ fun TestDetailsView(
             }
         }
         Spacer(modifier = Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun CheckRow(label: String, detail: MainViewModel.CheckDetail) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            when (detail.state) {
+                MainViewModel.CheckState.PASSED -> {
+                    Text(
+                        if (detail.durationMs != null) "${detail.durationMs}ms" else "PASSED",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF4CAF50)
+                    )
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        null,
+                        tint = Color(0xFF4CAF50),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                MainViewModel.CheckState.FAILED -> {
+                    Text(
+                        detail.error ?: "FAILED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        Icons.Rounded.Cancel,
+                        null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                MainViewModel.CheckState.UNSUPPORTED -> {
+                    Text(
+                        "UNSUPPORTED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Icon(
+                        Icons.Rounded.RemoveCircleOutline,
+                        null,
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                MainViewModel.CheckState.RUNNING -> {
+                    Text(
+                        "Testing...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                MainViewModel.CheckState.NOT_STARTED, MainViewModel.CheckState.CANCELLED -> {
+                    Text(
+                        "-",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                    )
+                }
+            }
+        }
     }
 }

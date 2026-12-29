@@ -30,6 +30,30 @@ object Config {
         DnsPreset("OpenDNS Primary", "208.67.222.222", "OpenDNS")
     )
 
+    data class SessionConfig(
+        val strategy: String,
+        val customArgs: String,
+        val bypassedSites: List<String>,
+        val enableYoutubeWs: Boolean,
+        val enableQuic: Boolean,
+        val enableIpv6: Boolean,
+        val dnsServer: String,
+        val proxyHost: String,
+        val proxyPort: Int,
+        val runMode: String,
+        val excludeSelf: Boolean,
+        val allowedApps: List<String>
+    )
+
+    fun validatePort(portStr: String): Result<Int> {
+        val port = portStr.toIntOrNull()
+        return if (port != null && port in 1..65535) {
+            Result.success(port)
+        } else {
+            Result.failure(IllegalArgumentException("Invalid port number: $portStr"))
+        }
+    }
+
     data class Strategy(
         val id: String,
         val name: String,
@@ -252,32 +276,42 @@ object Config {
             argsList.removeAll { it == "--block-quic" }
         }
 
-        val hasWssizeInArgs = argsList.contains("--wssize") || argsList.contains("-w")
-
         if (!enableYoutubeWs) {
             val filtered = mutableListOf<String>()
-            var skipNext = false
-            for (arg in argsList) {
-                if (skipNext) {
-                    skipNext = false
+            var idx = 0
+            while (idx < argsList.size) {
+                val arg = argsList[idx]
+                if (arg == "--wssize" || arg == "--wssize-scale" || arg == "--wssize-cutoff") {
+                    idx++
+                    if (idx < argsList.size && !argsList[idx].startsWith("-")) {
+                        idx++
+                    }
                     continue
                 }
-                if (arg == "--wssize" || arg == "--wssize-scale" || arg == "--wssize-cutoff" || arg == "-w" || arg == "-k" || arg == "-N") {
-                    skipNext = true
-                    continue
-                }
-                if (arg == "--wssize-retry" || arg == "--wssize-compensate" || arg == "-G" || arg == "-z") {
+                if (arg == "--wssize-retry" || arg == "--wssize-compensate") {
+                    idx++
                     continue
                 }
                 filtered.add(arg)
+                idx++
             }
             argsList.clear()
             argsList.addAll(filtered)
-        } else if (!hasWssizeInArgs) {
-            argsList.add("--wssize")
-            argsList.add("1")
-            argsList.add("--wssize-retry")
-            argsList.add("--wssize-compensate")
+        } else {
+            if (!argsList.contains("--wssize")) {
+                argsList.addAll(listOf("--wssize", "8", "--wssize-retry", "--wssize-compensate"))
+            } else {
+                val wssizeIdx = argsList.indexOf("--wssize")
+                if (wssizeIdx >= 0 && (wssizeIdx + 1 >= argsList.size || argsList[wssizeIdx + 1].startsWith("-"))) {
+                    argsList.add(wssizeIdx + 1, "8")
+                }
+                if (!argsList.contains("--wssize-retry")) {
+                    argsList.add("--wssize-retry")
+                }
+                if (!argsList.contains("--wssize-compensate")) {
+                    argsList.add("--wssize-compensate")
+                }
+            }
         }
 
         if (argsList.isEmpty() || (argsList.size == 1 && argsList[0] == "--block-quic")) {

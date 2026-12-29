@@ -44,11 +44,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     data class UpdateInfo(val version: String, val downloadUrl: String, val changelog: String)
+
+    enum class CheckState {
+        NOT_STARTED,
+        RUNNING,
+        PASSED,
+        FAILED,
+        UNSUPPORTED,
+        CANCELLED
+    }
+
+    data class CheckDetail(
+        val state: CheckState = CheckState.NOT_STARTED,
+        val durationMs: Long? = null,
+        val error: String? = null
+    )
+
     data class TlsTestResult(
-        val success: Boolean, val ping: Long? = null, val protocol: String? = null,
-        val cipherSuite: String? = null, val error: String? = null,
-        val httpSuccess: Boolean = false, val httpError: String? = null,
-        val dnsResults: List<DnsTestResult> = emptyList()
+        val success: Boolean = false,
+        val ping: Long? = null,
+        val protocol: String? = null,
+        val cipherSuite: String? = null,
+        val error: String? = null,
+        val httpSuccess: Boolean = false,
+        val httpError: String? = null,
+        val dnsResults: List<DnsTestResult> = emptyList(),
+        val httpCheck: CheckDetail = CheckDetail(),
+        val tls12Check: CheckDetail = CheckDetail(),
+        val tls13Check: CheckDetail = CheckDetail()
     )
 
     private val settingsManager = SettingsManager(application, viewModelScope)
@@ -182,8 +205,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setFakeSniForStrategy(strategyName: String, rawFakeSni: String?): Result<Unit> = settingsManager.setFakeSniForStrategy(strategyName, rawFakeSni)
     fun resetFakeSniForStrategy(strategyName: String) = settingsManager.resetFakeSniForStrategy(strategyName)
 
-    fun updateEnableQuic(enabled: Boolean) = settingsManager.updateEnableQuic(enabled)
-
     fun getEffectiveDnsForStrategy(strategyName: String): String {
         val customStrat = getCustomStrategyByName(strategyName)
         if (customStrat != null && !customStrat.customDns.isNullOrBlank()) {
@@ -281,8 +302,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (logJob?.isActive == true) return
         logJob = viewModelScope.launch(Dispatchers.IO) {
             try {
+                val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
                 val initialAppLogs = AppLogger.getRecentLogs().map { entry ->
-                    val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(entry.timestamp))
+                    val timeStr = dateFormat.format(Date(entry.timestamp))
                     "[$timeStr] [${entry.level}] [${entry.tag}] ${entry.message}"
                 }
                 withContext(Dispatchers.Main) {
@@ -290,34 +312,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     logLines.addAll(initialAppLogs)
                 }
 
-                val pid = Process.myPid()
-                val process = ProcessBuilder("logcat", "-v", "time", "--pid=$pid", "-T", "100")
-                    .redirectErrorStream(true)
-                    .start()
-                
-                val reader = process.inputStream.bufferedReader()
-                val buffer = mutableListOf<String>()
-                var lastUpdate = System.currentTimeMillis()
-
-                while (isActive) {
-                    val line = try { reader.readLine() } catch (_: Exception) { null } ?: break
-                    if (!isNoZapretLog(line)) continue
-                    buffer.add(line)
-                    val now = System.currentTimeMillis()
-                    val isReaderReady = try { reader.ready() } catch (_: Exception) { false }
-                    if ((now - lastUpdate >= 100) || (buffer.size >= 20) || !isReaderReady) {
-                        val batch = buffer.toList()
-                        buffer.clear()
-                        lastUpdate = now
+                val logFlowJob = launch {
+                    AppLogger.logFlow.collect { entry ->
+                        val timeStr = dateFormat.format(Date(entry.timestamp))
+                        val line = "[$timeStr] [${entry.level}] [${entry.tag}] ${entry.message}"
                         withContext(Dispatchers.Main) {
-                            logLines.addAll(batch)
-                            if (logLines.size > 3000) {
-                                logLines.removeRange(0, logLines.size - 3000)
+                            if (!logLines.contains(line)) {
+                                logLines.add(line)
+                                if (logLines.size > 3000) {
+                                    logLines.removeRange(0, logLines.size - 3000)
+                                }
                             }
                         }
                     }
                 }
-                process.destroy()
+
+                val pid = Process.myPid()
+                val process = try {
+                    ProcessBuilder("logcat", "-v", "time", "--pid=$pid", "-T", "50")
+                        .redirectErrorStream(true)
+                        .start()
+                } catch (_: Exception) { null }
+
+                if (process != null) {
+                    val reader = process.inputStream.bufferedReader()
+                    val buffer = mutableListOf<String>()
+                    var lastUpdate = System.currentTimeMillis()
+
+                    while (isActive) {
+                        val line = try { reader.readLine() } catch (_: Exception) { null } ?: break
+                        if (!isNoZapretLog(line)) continue
+                        buffer.add(line)
+                        val now = System.currentTimeMillis()
+                        val isReaderReady = try { reader.ready() } catch (_: Exception) { false }
+                        if ((now - lastUpdate >= 100) || (buffer.size >= 20) || !isReaderReady) {
+                            val batch = buffer.toList()
+                            buffer.clear()
+                            lastUpdate = now
+                            withContext(Dispatchers.Main) {
+                                batch.forEach { l ->
+                                    if (!logLines.contains(l)) {
+                                        logLines.add(l)
+                                    }
+                                }
+                                if (logLines.size > 3000) {
+                                    logLines.removeRange(0, logLines.size - 3000)
+                                }
+                            }
+                        }
+                    }
+                    process.destroy()
+                }
+
+                logFlowJob.join()
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Log collection error", e)
             } finally {
@@ -329,10 +376,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearLogs() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                AppLogger.clearInMemoryLogs()
                 ProcessBuilder("logcat", "-c").start().waitFor()
-                withContext(Dispatchers.Main) { logLines.clear() }
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Failed to clear logs", e)
+            } finally {
+                withContext(Dispatchers.Main) { logLines.clear() }
             }
         }
     }
@@ -348,7 +397,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val vpnState get() = VpnController.stateFlow.value
 
-    fun togglePreset(name: String, enabled: Boolean) = settingsManager.togglePreset(name, enabled)
     fun togglePinStrategy(name: String) = settingsManager.togglePinStrategy(name)
     fun updateSelectedStrategy(s: String) = settingsManager.updateSelectedStrategy(s)
     fun updateCustomArgs(a: String) = settingsManager.updateCustomArgs(a)
@@ -368,16 +416,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateCustomArgs("")
     }
 
+    private var reapplyJob: Job? = null
+
+    private fun scheduleEngineReapply() {
+        if (!isEnabled && !isConnecting) return
+        reapplyJob?.cancel()
+        reapplyJob = viewModelScope.launch {
+            delay(300.milliseconds)
+            AppLogger.i("CONFIG", "[CONFIG] Executing debounced safe engine reapply for setting change...")
+            VpnController.reapplyConfiguration(getApplication())
+        }
+    }
+
+    fun togglePreset(name: String, enabled: Boolean) {
+        settingsManager.togglePreset(name, enabled)
+        scheduleEngineReapply()
+    }
+
     fun updateAutoConnect(e: Boolean) = settingsManager.updateAutoConnect(e)
-    fun updateEnableYoutubeWs(e: Boolean) = settingsManager.updateEnableYoutubeWs(e)
-    fun updateEnableIpv6(e: Boolean) = settingsManager.updateEnableIpv6(e)
-    fun updateDnsServer(d: String) = settingsManager.updateDnsServer(d)
-    fun toggleAllowedApp(p: String) = settingsManager.toggleAllowedApp(p)
-    fun updateProxyHost(h: String) = settingsManager.updateProxyHost(h)
-    fun updateProxyPort(p: String) = settingsManager.updateProxyPort(p)
-    fun updateExcludeSelf(e: Boolean) = settingsManager.updateExcludeSelf(e)
+
+    fun updateEnableYoutubeWs(e: Boolean) {
+        if (enableYoutubeWs == e) return
+        AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateEnableYoutubeWs: $enableYoutubeWs -> $e")
+        settingsManager.updateEnableYoutubeWs(e)
+        scheduleEngineReapply()
+    }
+
+    fun updateEnableQuic(enabled: Boolean) {
+        if (enableQuic == enabled) return
+        AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateEnableQuic: $enableQuic -> $enabled")
+        settingsManager.updateEnableQuic(enabled)
+        scheduleEngineReapply()
+    }
+
+    fun updateEnableIpv6(e: Boolean) {
+        if (enableIpv6 == e) return
+        AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateEnableIpv6: $enableIpv6 -> $e")
+        settingsManager.updateEnableIpv6(e)
+        scheduleEngineReapply()
+    }
+
+    fun updateDnsServer(d: String) {
+        if (dnsServer == d) return
+        AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateDnsServer: $dnsServer -> $d")
+        settingsManager.updateDnsServer(d)
+        val endpointRes = Config.parseDnsEndpoint(d)
+        if (endpointRes.isSuccess) {
+            scheduleEngineReapply()
+        }
+    }
+
+    fun toggleAllowedApp(p: String) {
+        settingsManager.toggleAllowedApp(p)
+        scheduleEngineReapply()
+    }
+
+    fun updateProxyHost(h: String) {
+        if (proxyHost == h) return
+        settingsManager.updateProxyHost(h)
+        if (h.isNotBlank() && Config.validateDomain(h).isSuccess) {
+            scheduleEngineReapply()
+        }
+    }
+
+    fun updateProxyPort(p: String) {
+        if (proxyPort == p) return
+        settingsManager.updateProxyPort(p)
+        if (Config.validatePort(p).isSuccess) {
+            scheduleEngineReapply()
+        }
+    }
+
+    fun updateExcludeSelf(e: Boolean) {
+        if (excludeSelf == e) return
+        settingsManager.updateExcludeSelf(e)
+        scheduleEngineReapply()
+    }
+
     fun updateCustomHostList(h: String) = settingsManager.updateCustomHostList(h)
+
     fun updateThemeMode(m: String) = settingsManager.updateThemeMode(m)
+
     fun updateSelectedLanguage(l: String) {
         settingsManager.updateSelectedLanguage(l)
         applyLanguage(l)
@@ -389,8 +508,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateCustomPrimaryColor(c: Int) = settingsManager.updateCustomPrimaryColor(c)
+
     fun updateCustomThemeBase(b: String) = settingsManager.updateCustomThemeBase(b)
-    fun updateRunMode(m: String) = settingsManager.updateRunMode(m)
+
+    fun updateRunMode(m: String) {
+        if (runMode == m) return
+        AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateRunMode: $runMode -> $m")
+        settingsManager.updateRunMode(m)
+        scheduleEngineReapply()
+    }
 
     fun getBestStrategy(): String {
         val candidateStats = Config.STRATEGIES_DATA
@@ -829,6 +955,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     put("httpSuccess", res.httpSuccess)
                                     res.httpError?.let { put("httpError", it) }
 
+                                    put("httpCheck", res.httpCheck.toJson())
+                                    put("tls12Check", res.tls12Check.toJson())
+                                    put("tls13Check", res.tls13Check.toJson())
+
                                     if (res.dnsResults.isNotEmpty()) {
                                         val dnsArr = JSONArray()
                                         res.dnsResults.forEach { dns ->
@@ -873,6 +1003,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Log.e("MainViewModel", "Failed to save stats", e)
             }
         }
+    }
+
+    private fun CheckDetail.toJson(): JSONObject {
+        return JSONObject().apply {
+            put("state", state.name)
+            durationMs?.let { put("durationMs", it) }
+            error?.let { put("error", it) }
+        }
+    }
+
+    private fun parseCheckDetail(obj: JSONObject?): CheckDetail {
+        if (obj == null) return CheckDetail()
+        val stateStr = obj.optString("state", CheckState.NOT_STARTED.name)
+        val state = try { CheckState.valueOf(stateStr) } catch (_: Exception) { CheckState.NOT_STARTED }
+        val durationMs = if (obj.has("durationMs")) obj.getLong("durationMs") else null
+        val error = if (obj.has("error")) obj.optString("error", "").ifEmpty { null } else null
+        return CheckDetail(state, durationMs, error)
     }
 
     private fun loadTestResults() {
@@ -929,6 +1076,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                             }
                             val finalDnsList = if (siteDnsList.isNotEmpty()) siteDnsList else topDnsList
+
+                            val loadedHttp = parseCheckDetail(r.optJSONObject("httpCheck"))
+                            val loadedTls12 = parseCheckDetail(r.optJSONObject("tls12Check"))
+                            val loadedTls13 = parseCheckDetail(r.optJSONObject("tls13Check"))
+
+                            val effectiveHttpCheck = if (loadedHttp.state == CheckState.NOT_STARTED) {
+                                if (r.optBoolean("httpSuccess", false)) CheckDetail(CheckState.PASSED)
+                                else if (r.has("httpError")) CheckDetail(CheckState.FAILED, error = r.optString("httpError"))
+                                else CheckDetail()
+                            } else loadedHttp
+
                             val res = TlsTestResult(
                                 success = r.getBoolean("success"),
                                 ping = if (r.has("ping")) r.getLong("ping") else null,
@@ -937,7 +1095,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 error = if (r.has("error")) r.getString("error") else null,
                                 httpSuccess = if (r.has("httpSuccess")) r.getBoolean("httpSuccess") else false,
                                 httpError = if (r.has("httpError")) r.getString("httpError") else null,
-                                dnsResults = finalDnsList
+                                dnsResults = finalDnsList,
+                                httpCheck = effectiveHttpCheck,
+                                tls12Check = loadedTls12,
+                                tls13Check = loadedTls13
                             )
                             resultMap[site] = res
                         }
@@ -1028,6 +1189,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     snackbarHostState.showSnackbar(context.getString(R.string.error_import_failed, e.message))
                 }
             }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        try {
+            stopAllTests()
+            logJob?.cancel()
+            allTestsJob?.cancel()
+        } catch (e: Exception) {
+            Log.e("MainViewModel", "Error in onCleared: ${e.message}")
         }
     }
 }

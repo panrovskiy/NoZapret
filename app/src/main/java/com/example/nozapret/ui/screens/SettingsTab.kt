@@ -506,7 +506,7 @@ fun SettingsTab(
                                                     IconButton(onClick = { editingPreset = name }) {
                                                         Icon(Icons.Rounded.Edit, stringResource(R.string.btn_edit_preset), modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                                     }
-                                                    Switch(checked = selectedPresets.contains(name), onCheckedChange = { onPresetToggle(name, it) }) 
+                                                    Switch(checked = selectedPresets.contains(name), onCheckedChange = null) 
                                                 }
                                             },
                                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -516,7 +516,7 @@ fun SettingsTab(
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.preset_custom)) },
                                         trailingContent = { 
-                                            Switch(checked = selectedPresets.contains("Custom"), onCheckedChange = { onPresetToggle("Custom", it) }) 
+                                            Switch(checked = selectedPresets.contains("Custom"), onCheckedChange = null) 
                                         },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onPresetToggle("Custom", !selectedPresets.contains("Custom")) }
@@ -576,13 +576,13 @@ fun SettingsTab(
 
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_auto_connect)) },
-                                        trailingContent = { Switch(checked = autoConnect, onCheckedChange = onAutoConnectChange) },
+                                        trailingContent = { Switch(checked = autoConnect, onCheckedChange = null) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onAutoConnectChange(!autoConnect) }
                                     )
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_enable_ipv6)) },
-                                        trailingContent = { Switch(checked = enableIpv6, onCheckedChange = onEnableIpv6Change) },
+                                        trailingContent = { Switch(checked = enableIpv6, onCheckedChange = null) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onEnableIpv6Change(!enableIpv6) }
                                     )
@@ -598,21 +598,21 @@ fun SettingsTab(
                                 Column(modifier = Modifier.padding(8.dp)) {
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_exclude_self)) },
-                                        trailingContent = { Switch(checked = excludeSelf, onCheckedChange = onExcludeSelfChange) },
+                                        trailingContent = { Switch(checked = excludeSelf, onCheckedChange = null) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onExcludeSelfChange(!excludeSelf) }
                                     )
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_quic_support)) },
                                         supportingContent = { Text(stringResource(R.string.supporting_quic_support)) },
-                                        trailingContent = { Switch(checked = enableQuic, onCheckedChange = onEnableQuicChange) },
+                                        trailingContent = { Switch(checked = enableQuic, onCheckedChange = null) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onEnableQuicChange(!enableQuic) }
                                     )
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_youtube_ws_setting)) },
                                         supportingContent = { Text(stringResource(R.string.supporting_youtube_ws_setting)) },
-                                        trailingContent = { Switch(checked = enableYoutubeWs, onCheckedChange = onEnableYoutubeWsChange) },
+                                        trailingContent = { Switch(checked = enableYoutubeWs, onCheckedChange = null) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                         modifier = Modifier.bouncingClickable { onEnableYoutubeWsChange(!enableYoutubeWs) }
                                     )

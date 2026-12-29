@@ -38,20 +38,19 @@ object VpnController {
             
             var wait = 0
             while (TestingService.isRunning && wait < 50) {
-                delay(100.milliseconds)
+                delay(50.milliseconds)
                 wait++
             }
         }
-        
-        // Final port check
         val proxy = ByeDpiProxy()
         var nativeWait = 0
         while (proxy.isRunning() && nativeWait < 30) {
+            Log.d(TAG, "[CLEANUP] Native proxy still running, force closing...")
             proxy.forceClose()
-            delay(100.milliseconds)
+            delay(50.milliseconds)
             nativeWait++
         }
-        Log.d(TAG, "[CLEANUP] Tests stopped, proxy released=${!proxy.isRunning()}")
+        Log.d(TAG, "[CLEANUP] Tests check complete")
     }
 
     fun startVpn(context: Context, strategy: String, args: String, bypassedSites: List<String>) {
@@ -72,6 +71,28 @@ object VpnController {
                     context.startForegroundService(intent)
                 } catch (e: Exception) {
                     Log.e(TAG, "[VPN] Failed to start VPN service", e)
+                }
+            }
+        }
+    }
+
+    fun reapplyConfiguration(context: Context) {
+        controllerScope.launch {
+            mutex.withLock {
+                if (!DpiVpnService.isRunning && !DpiVpnService.isConnecting) {
+                    Log.d(TAG, "[VPN] reapplyConfiguration: Service not running or connecting, skipping")
+                    return@withLock
+                }
+                Log.d(TAG, "[VPN] Reapplying configuration snapshot for active VPN service...")
+                stopTestsAndWait(context)
+                
+                val intent = Intent(context, DpiVpnService::class.java).apply {
+                    action = DpiVpnService.ACTION_REAPPLY_CONFIG
+                }
+                try {
+                    context.startForegroundService(intent)
+                } catch (e: Exception) {
+                    Log.e(TAG, "[VPN] Failed to reapply configuration to DpiVpnService", e)
                 }
             }
         }

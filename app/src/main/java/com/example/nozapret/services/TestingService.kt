@@ -281,21 +281,25 @@ class TestingService : Service() {
     private var lastNotificationUpdate = 0L
 
     private fun updateNotification(strategy: String, success: Int, tested: Int, total: Int) {
-        val now = System.currentTimeMillis()
-        if (now - lastNotificationUpdate < 1000 && tested < total) return // Throttle to 1s
-        lastNotificationUpdate = now
+        try {
+            val now = System.currentTimeMillis()
+            if (now - lastNotificationUpdate < 1000 && tested < total) return // Throttle to 1s
+            lastNotificationUpdate = now
 
-        val content = getString(R.string.notification_testing_text, tested, total, success)
-        val notification = NotificationCompat.Builder(this, "testing_channel")
-            .setContentTitle(getString(R.string.notification_testing_title, strategy))
-            .setContentText(content)
-            .setSmallIcon(R.drawable.ic_stat_vpn)
-            .setOngoing(true)
-            .setProgress(total, tested, false)
-            .build()
-        
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(2, notification)
+            val content = getString(R.string.notification_testing_text, tested, total, success)
+            val notification = NotificationCompat.Builder(this, "testing_channel")
+                .setContentTitle(getString(R.string.notification_testing_title, strategy))
+                .setContentText(content)
+                .setSmallIcon(R.drawable.ic_stat_vpn)
+                .setOngoing(true)
+                .setProgress(total, tested, false)
+                .build()
+            
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(2, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to update notification", e)
+        }
     }
 
     private fun showFinishedNotification(strategy: String, success: Int, total: Int) {

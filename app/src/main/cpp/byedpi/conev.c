@@ -261,17 +261,22 @@ int mod_etype(struct poolhd *pool, struct eval *val, int type)
 }
 #endif
 
-static long time_ms(void)
+uint64_t get_time_ms(void)
 {
     #ifndef _WIN32
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    return (long)t.tv_sec * 1000L + (long)t.tv_nsec / 1000000L;
+    return (uint64_t)t.tv_sec * 1000ULL + (uint64_t)t.tv_nsec / 1000000ULL;
     #else
     FILETIME st;
     GetSystemTimeAsFileTime(&st);
-    return (long)((((((uint64_t)st.dwHighDateTime) << 32) | st.dwLowDateTime) / 10000L));
+    return (uint64_t)((((((uint64_t)st.dwHighDateTime) << 32) | st.dwLowDateTime) / 10000L));
     #endif
+}
+
+static long time_ms(void)
+{
+    return (long)get_time_ms();
 }
 
 
