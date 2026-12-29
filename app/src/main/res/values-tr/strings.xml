@@ -98,6 +98,8 @@
     <string name="home_active_config">Etkin Yapılandırma</string>
     <string name="home_list">Liste: %1$s</string>
     <string name="home_strategy">Strateji: %1$s</string>
+    <string name="settings_locked_banner">Etkin bağlantı sırasında ayarlar kilitlidir. Ayarları değiştirmek için bağlantıyı kesin.</string>
+    <string name="msg_settings_locked_disconnect_first">Ayarları değiştirmek için önce VPN bağlantısını kesin</string>
     <string name="home_presets">Ön Ayarlar: %1$s</string>
     <string name="status_vpn_started">VPN Başlatıldı</string>
     <string name="status_vpn_stopped">VPN Durduruldu</string>

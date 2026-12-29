@@ -581,11 +581,13 @@ fun MainScreen(viewModel: MainViewModel) {
                             isError = viewModel.isError,
                             dnsServer = viewModel.dnsServer,
                             customStrategies = viewModel.customStrategies,
-                            onCreateCustomStrategy = { showCustomStrategyEditorForCreate = true }
+                            onCreateCustomStrategy = { showCustomStrategyEditorForCreate = true },
+                            isVpnActive = viewModel.isVpnActive
                         )
 
                         1 -> {
                             SettingsTab(
+                                isVpnActive = viewModel.isVpnActive,
                                 settingsTab = viewModel.settingsTab,
                                 onSettingsTabChange = { viewModel.settingsTab = it },
                                 scrollState = settingsScrollState,

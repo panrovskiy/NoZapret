@@ -98,6 +98,8 @@
     <string name="home_active_config">Ағымдағы конфигурация</string>
     <string name="home_list">Тізім: %1$s</string>
     <string name="home_strategy">Стратегия: %1$s</string>
+    <string name="settings_locked_banner">Белсенді қосылым кезінде баптаулар бұғатталған. Баптауларды өзгерту үшін ажыратыңыз.</string>
+    <string name="msg_settings_locked_disconnect_first">Баптауларды өзгерту үшін VPN желісінен ажыратыңыз</string>
     <string name="home_presets">Пресеттер: %1$s</string>
     <string name="status_vpn_started">VPN іске қосылды</string>
     <string name="status_vpn_stopped">VPN тоқтатылды</string>

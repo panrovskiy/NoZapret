@@ -152,7 +152,8 @@ fun SettingsTab(
     onAddCustomStrategy: (Config.CustomStrategy) -> Result<Unit> = { Result.success(Unit) },
     onUpdateCustomStrategy: (Config.CustomStrategy) -> Result<Unit> = { Result.success(Unit) },
     onDeleteCustomStrategy: (String) -> Unit = {},
-    onDuplicateCustomStrategy: (String) -> Unit = {}
+    onDuplicateCustomStrategy: (String) -> Unit = {},
+    isVpnActive: Boolean = false
 ) {
     val context = LocalContext.current
     var showAppPicker by remember { mutableStateOf(false) }
@@ -231,6 +232,36 @@ fun SettingsTab(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
+                        if (isVpnActive) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                                ),
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_locked_banner),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                        }
+
                         FadeEntrance(index = 0) {
                             SettingsGroup(
                                 title = stringResource(R.string.section_strategies),
@@ -238,14 +269,15 @@ fun SettingsTab(
                             ) {
                                 var strategyExpanded by remember { mutableStateOf(false) }
                                 ExposedDropdownMenuBox(
-                                    expanded = strategyExpanded,
-                                    onExpandedChange = { strategyExpanded = it },
+                                    expanded = if (!isVpnActive) strategyExpanded else false,
+                                    onExpandedChange = { if (!isVpnActive) strategyExpanded = it },
                                     modifier = Modifier.fillMaxWidth().padding(8.dp)
                                 ) {
                                     OutlinedTextField(
                                         value = getLocalizedStrategyName(selectedStrategy),
                                         onValueChange = {},
                                         readOnly = true,
+                                        enabled = !isVpnActive,
                                         label = { Text(stringResource(R.string.label_strategy)) },
                                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = strategyExpanded) },
                                         colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(
@@ -308,16 +340,17 @@ fun SettingsTab(
                                     OutlinedTextField(
                                         value = customArgs,
                                         onValueChange = onCustomArgsChange,
+                                        enabled = !isVpnActive,
                                         label = { Text(stringResource(R.string.label_custom_arguments)) },
                                         modifier = Modifier.fillMaxWidth().padding(8.dp),
                                         shape = MaterialTheme.shapes.medium,
                                         leadingIcon = { Icon(Icons.Rounded.Code, null) },
                                         trailingIcon = {
                                             Row {
-                                                IconButton(onClick = onPasteCustomArgs) {
+                                                IconButton(onClick = onPasteCustomArgs, enabled = !isVpnActive) {
                                                     Icon(Icons.Rounded.ContentPaste, stringResource(R.string.btn_paste))
                                                 }
-                                                IconButton(onClick = onClearCustomArgs) {
+                                                IconButton(onClick = onClearCustomArgs, enabled = !isVpnActive) {
                                                     Icon(Icons.Rounded.Clear, stringResource(R.string.btn_clear))
                                                 }
                                             }
@@ -346,9 +379,12 @@ fun SettingsTab(
                                         )
                                         Button(
                                             onClick = {
-                                                strategyToEdit = null
-                                                showCustomEditorDialog = true
+                                                if (!isVpnActive) {
+                                                    strategyToEdit = null
+                                                    showCustomEditorDialog = true
+                                                }
                                             },
+                                            enabled = !isVpnActive,
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             shape = MaterialTheme.shapes.medium
                                         ) {
@@ -431,28 +467,33 @@ fun SettingsTab(
                                                                 }
                                                             }
                                                             IconButton(
-                                                                onClick = { onShowStrategyArgsInfo(customStrat.name) },
+                                                                onClick = { if (!isVpnActive) onShowStrategyArgsInfo(customStrat.name) },
                                                                 modifier = Modifier.size(32.dp)
                                                             ) {
                                                                 Icon(Icons.Rounded.Info, stringResource(R.string.label_info), modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                                             }
                                                             IconButton(
                                                                 onClick = {
-                                                                    strategyToEdit = customStrat
-                                                                    showCustomEditorDialog = true
+                                                                    if (!isVpnActive) {
+                                                                        strategyToEdit = customStrat
+                                                                        showCustomEditorDialog = true
+                                                                    }
                                                                 },
+                                                                enabled = !isVpnActive,
                                                                 modifier = Modifier.size(32.dp)
                                                             ) {
                                                                 Icon(Icons.Rounded.Edit, stringResource(R.string.btn_edit), modifier = Modifier.size(18.dp))
                                                             }
                                                             IconButton(
-                                                                onClick = { onDuplicateCustomStrategy(customStrat.id) },
+                                                                onClick = { if (!isVpnActive) onDuplicateCustomStrategy(customStrat.id) },
+                                                                enabled = !isVpnActive,
                                                                 modifier = Modifier.size(32.dp)
                                                             ) {
                                                                 Icon(Icons.Rounded.ContentCopy, stringResource(R.string.btn_duplicate), modifier = Modifier.size(18.dp))
                                                             }
                                                             IconButton(
-                                                                onClick = { onDeleteCustomStrategy(customStrat.id) },
+                                                                onClick = { if (!isVpnActive) onDeleteCustomStrategy(customStrat.id) },
+                                                                enabled = !isVpnActive,
                                                                 modifier = Modifier.size(32.dp)
                                                             ) {
                                                                 Icon(Icons.Rounded.Delete, stringResource(R.string.btn_delete), modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
@@ -503,28 +544,29 @@ fun SettingsTab(
                                             leadingContent = { Icon(getPresetIcon(name), null) },
                                             trailingContent = { 
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    IconButton(onClick = { editingPreset = name }) {
+                                                    IconButton(onClick = { if (!isVpnActive) editingPreset = name }, enabled = !isVpnActive) {
                                                         Icon(Icons.Rounded.Edit, stringResource(R.string.btn_edit_preset), modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                                     }
-                                                    Switch(checked = selectedPresets.contains(name), onCheckedChange = null) 
+                                                    Switch(checked = selectedPresets.contains(name), onCheckedChange = null, enabled = !isVpnActive) 
                                                 }
                                             },
                                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                            modifier = Modifier.bouncingClickable { onPresetToggle(name, !selectedPresets.contains(name)) }
+                                            modifier = Modifier.bouncingClickable { if (!isVpnActive) onPresetToggle(name, !selectedPresets.contains(name)) }
                                         )
                                     }
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.preset_custom)) },
                                         trailingContent = { 
-                                            Switch(checked = selectedPresets.contains("Custom"), onCheckedChange = null) 
+                                            Switch(checked = selectedPresets.contains("Custom"), onCheckedChange = null, enabled = !isVpnActive) 
                                         },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onPresetToggle("Custom", !selectedPresets.contains("Custom")) }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) onPresetToggle("Custom", !selectedPresets.contains("Custom")) }
                                     )
                                     AnimatedVisibility(visible = selectedPresets.contains("Custom")) {
                                         OutlinedTextField(
                                             value = customHostList,
                                             onValueChange = onCustomHostListChange,
+                                            enabled = !isVpnActive,
                                             label = { Text(stringResource(R.string.label_custom_domains)) },
                                             modifier = Modifier.fillMaxWidth().padding(8.dp),
                                             shape = MaterialTheme.shapes.medium
@@ -549,10 +591,10 @@ fun SettingsTab(
                                         trailingContent = {
                                             var runModeExpanded by remember { mutableStateOf(false) }
                                             Box {
-                                                IconButton(onClick = { runModeExpanded = true }) {
+                                                IconButton(onClick = { if (!isVpnActive) runModeExpanded = true }, enabled = !isVpnActive) {
                                                     Icon(Icons.Rounded.MoreVert, null)
                                                 }
-                                                DropdownMenu(expanded = runModeExpanded, onDismissRequest = { runModeExpanded = false }) {
+                                                DropdownMenu(expanded = if (!isVpnActive) runModeExpanded else false, onDismissRequest = { runModeExpanded = false }) {
                                                     DropdownMenuItem(
                                                         text = { Text(stringResource(R.string.run_mode_vpn)) },
                                                         onClick = { onRunModeChange("VPN"); runModeExpanded = false }
@@ -576,15 +618,15 @@ fun SettingsTab(
 
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_auto_connect)) },
-                                        trailingContent = { Switch(checked = autoConnect, onCheckedChange = null) },
+                                        trailingContent = { Switch(checked = autoConnect, onCheckedChange = null, enabled = !isVpnActive) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onAutoConnectChange(!autoConnect) }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) onAutoConnectChange(!autoConnect) }
                                     )
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_enable_ipv6)) },
-                                        trailingContent = { Switch(checked = enableIpv6, onCheckedChange = null) },
+                                        trailingContent = { Switch(checked = enableIpv6, onCheckedChange = null, enabled = !isVpnActive) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onEnableIpv6Change(!enableIpv6) }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) onEnableIpv6Change(!enableIpv6) }
                                     )
                                 }
                             }
@@ -598,23 +640,23 @@ fun SettingsTab(
                                 Column(modifier = Modifier.padding(8.dp)) {
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_exclude_self)) },
-                                        trailingContent = { Switch(checked = excludeSelf, onCheckedChange = null) },
+                                        trailingContent = { Switch(checked = excludeSelf, onCheckedChange = null, enabled = !isVpnActive) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onExcludeSelfChange(!excludeSelf) }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) onExcludeSelfChange(!excludeSelf) }
                                     )
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_quic_support)) },
                                         supportingContent = { Text(stringResource(R.string.supporting_quic_support)) },
-                                        trailingContent = { Switch(checked = enableQuic, onCheckedChange = null) },
+                                        trailingContent = { Switch(checked = enableQuic, onCheckedChange = null, enabled = !isVpnActive) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onEnableQuicChange(!enableQuic) }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) onEnableQuicChange(!enableQuic) }
                                     )
                                     ListItem(
                                         headlineContent = { Text(stringResource(R.string.label_youtube_ws_setting)) },
                                         supportingContent = { Text(stringResource(R.string.supporting_youtube_ws_setting)) },
-                                        trailingContent = { Switch(checked = enableYoutubeWs, onCheckedChange = null) },
+                                        trailingContent = { Switch(checked = enableYoutubeWs, onCheckedChange = null, enabled = !isVpnActive) },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { onEnableYoutubeWsChange(!enableYoutubeWs) }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) onEnableYoutubeWsChange(!enableYoutubeWs) }
                                     )
                                     var showDnsDialog by remember { mutableStateOf(false) }
                                     val matchedPreset = Config.PRESET_DNS_SERVERS.find { it.address == dnsServer.trim() }
@@ -631,7 +673,7 @@ fun SettingsTab(
                                             Icon(Icons.Rounded.Edit, null)
                                         },
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        modifier = Modifier.bouncingClickable { showDnsDialog = true }
+                                        modifier = Modifier.bouncingClickable { if (!isVpnActive) showDnsDialog = true }
                                     )
 
                                     if (showDnsDialog) {
@@ -649,6 +691,7 @@ fun SettingsTab(
                                             OutlinedTextField(
                                                 value = proxyHost,
                                                 onValueChange = onProxyHostChange,
+                                                enabled = !isVpnActive,
                                                 label = { Text(stringResource(R.string.label_proxy_host)) },
                                                 modifier = Modifier.weight(2f),
                                                 shape = MaterialTheme.shapes.medium
@@ -656,6 +699,7 @@ fun SettingsTab(
                                             OutlinedTextField(
                                                 value = proxyPort,
                                                 onValueChange = onProxyPortChange,
+                                                enabled = !isVpnActive,
                                                 label = { Text(stringResource(R.string.label_proxy_port)) },
                                                 modifier = Modifier.weight(1f),
                                                 shape = MaterialTheme.shapes.medium,
@@ -665,7 +709,8 @@ fun SettingsTab(
                                     }
 
                                     OutlinedButton(
-                                        onClick = { showAppPicker = true },
+                                        onClick = { if (!isVpnActive) showAppPicker = true },
+                                        enabled = !isVpnActive,
                                         modifier = Modifier.fillMaxWidth().padding(8.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent)
                                     ) {

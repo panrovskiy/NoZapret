@@ -98,6 +98,8 @@
     <string name="home_active_config">Текущая конфигурация</string>
     <string name="home_list">Список: %1$s</string>
     <string name="home_strategy">Стратегия: %1$s</string>
+    <string name="settings_locked_banner">Настройки заблокированы во время активного подключения. Отключитесь для изменения настроек.</string>
+    <string name="msg_settings_locked_disconnect_first">Отключитесь от VPN для изменения настроек</string>
     <string name="home_presets">Пресеты: %1$s</string>
     <string name="status_vpn_started">VPN Запущен</string>
     <string name="status_vpn_stopped">VPN Остановлен</string>

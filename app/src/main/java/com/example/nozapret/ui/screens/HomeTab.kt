@@ -53,8 +53,10 @@ fun HomeTab(
     isError: Boolean = false,
     dnsServer: String = "1.1.1.1",
     customStrategies: List<CustomStrategy> = emptyList(),
-    onCreateCustomStrategy: () -> Unit = {}
+    onCreateCustomStrategy: () -> Unit = {},
+    isVpnActive: Boolean = false
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var showStrategyDialog by remember { mutableStateOf(value = false) }
     var uptimeMillis by remember { mutableLongStateOf(0L) }
 
@@ -89,17 +91,29 @@ fun HomeTab(
         }
     }
 
+    val lockedMsg = stringResource(R.string.msg_settings_locked_disconnect_first)
+
     if (showStrategyDialog) {
         StrategySelectionDialog(
             current = selectedStrategy,
             pinned = pinnedStrategies,
             customStrategies = customStrategies,
             onSelect = {
-                onStrategySelected(it)
+                if (isVpnActive) {
+                    android.widget.Toast.makeText(context, lockedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    onStrategySelected(it)
+                }
                 showStrategyDialog = false
             },
             onShowInfo = onShowStrategyInfo,
-            onCreateCustomStrategy = onCreateCustomStrategy,
+            onCreateCustomStrategy = {
+                if (isVpnActive) {
+                    android.widget.Toast.makeText(context, lockedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    onCreateCustomStrategy()
+                }
+            },
             onDismiss = { showStrategyDialog = false }
         )
     }
@@ -123,7 +137,13 @@ fun HomeTab(
                 proxyHost = proxyHost,
                 proxyPort = proxyPort,
                 uptime = if (isEnabled) formatUptime(uptimeMillis) else null,
-                onClick = { showStrategyDialog = true }
+                onClick = {
+                    if (isVpnActive) {
+                        android.widget.Toast.makeText(context, lockedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        showStrategyDialog = true
+                    }
+                }
             )
         }
 

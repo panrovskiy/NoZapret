@@ -98,6 +98,8 @@
     <string name="home_active_config">Active Configuration</string>
     <string name="home_list">List: %1$s</string>
     <string name="home_strategy">Strategy: %1$s</string>
+    <string name="settings_locked_banner">Settings are locked during active connection. Disconnect to change settings.</string>
+    <string name="msg_settings_locked_disconnect_first">Disconnect from VPN to change settings</string>
     <string name="home_presets">Presets: %1$s</string>
     <string name="status_vpn_started">VPN Started</string>
     <string name="status_vpn_stopped">VPN Stopped</string>

@@ -395,13 +395,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         vpnStartTime = start
     }
 
+    val isVpnActive: Boolean get() = isEnabled || isConnecting || isPaused || isDisconnecting
+
     val vpnState get() = VpnController.stateFlow.value
 
     fun togglePinStrategy(name: String) = settingsManager.togglePinStrategy(name)
-    fun updateSelectedStrategy(s: String) = settingsManager.updateSelectedStrategy(s)
-    fun updateCustomArgs(a: String) = settingsManager.updateCustomArgs(a)
+
+    private fun notifySettingsLocked() {
+        viewModelScope.launch {
+            snackbarHostState.showSnackbar(getApplication<Application>().getString(R.string.msg_settings_locked_disconnect_first))
+        }
+    }
+
+    fun updateSelectedStrategy(s: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
+        settingsManager.updateSelectedStrategy(s)
+    }
+
+    fun updateCustomArgs(a: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
+        settingsManager.updateCustomArgs(a)
+    }
     
     fun onPasteCustomArgs() {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         val clipboard = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = clipboard.primaryClip
         if (clip != null && clip.itemCount > 0) {
@@ -413,87 +439,105 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onClearCustomArgs() {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         updateCustomArgs("")
     }
 
-    private var reapplyJob: Job? = null
-
-    private fun scheduleEngineReapply() {
-        if (!isEnabled && !isConnecting) return
-        reapplyJob?.cancel()
-        reapplyJob = viewModelScope.launch {
-            delay(300.milliseconds)
-            AppLogger.i("CONFIG", "[CONFIG] Executing debounced safe engine reapply for setting change...")
-            VpnController.reapplyConfiguration(getApplication())
-        }
-    }
-
     fun togglePreset(name: String, enabled: Boolean) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         settingsManager.togglePreset(name, enabled)
-        scheduleEngineReapply()
     }
 
     fun updateAutoConnect(e: Boolean) = settingsManager.updateAutoConnect(e)
 
     fun updateEnableYoutubeWs(e: Boolean) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (enableYoutubeWs == e) return
         AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateEnableYoutubeWs: $enableYoutubeWs -> $e")
         settingsManager.updateEnableYoutubeWs(e)
-        scheduleEngineReapply()
     }
 
     fun updateEnableQuic(enabled: Boolean) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (enableQuic == enabled) return
         AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateEnableQuic: $enableQuic -> $enabled")
         settingsManager.updateEnableQuic(enabled)
-        scheduleEngineReapply()
     }
 
     fun updateEnableIpv6(e: Boolean) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (enableIpv6 == e) return
         AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateEnableIpv6: $enableIpv6 -> $e")
         settingsManager.updateEnableIpv6(e)
-        scheduleEngineReapply()
     }
 
     fun updateDnsServer(d: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (dnsServer == d) return
         AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateDnsServer: $dnsServer -> $d")
         settingsManager.updateDnsServer(d)
-        val endpointRes = Config.parseDnsEndpoint(d)
-        if (endpointRes.isSuccess) {
-            scheduleEngineReapply()
-        }
     }
 
     fun toggleAllowedApp(p: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         settingsManager.toggleAllowedApp(p)
-        scheduleEngineReapply()
     }
 
     fun updateProxyHost(h: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (proxyHost == h) return
         settingsManager.updateProxyHost(h)
-        if (h.isNotBlank() && Config.validateDomain(h).isSuccess) {
-            scheduleEngineReapply()
-        }
     }
 
     fun updateProxyPort(p: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (proxyPort == p) return
         settingsManager.updateProxyPort(p)
-        if (Config.validatePort(p).isSuccess) {
-            scheduleEngineReapply()
-        }
     }
 
     fun updateExcludeSelf(e: Boolean) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (excludeSelf == e) return
         settingsManager.updateExcludeSelf(e)
-        scheduleEngineReapply()
     }
 
-    fun updateCustomHostList(h: String) = settingsManager.updateCustomHostList(h)
+    fun updateCustomHostList(h: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
+        settingsManager.updateCustomHostList(h)
+    }
 
     fun updateThemeMode(m: String) = settingsManager.updateThemeMode(m)
 
@@ -512,10 +556,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCustomThemeBase(b: String) = settingsManager.updateCustomThemeBase(b)
 
     fun updateRunMode(m: String) {
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
+        }
         if (runMode == m) return
         AppLogger.i("CONFIG", "[CONFIG] MainViewModel.updateRunMode: $runMode -> $m")
         settingsManager.updateRunMode(m)
-        scheduleEngineReapply()
     }
 
     fun getBestStrategy(): String {
@@ -666,19 +713,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyStrategy(name: String) {
-        updateSelectedStrategy(name)
-        val customStrat = getCustomStrategyByName(name)
-        val args = customStrat?.userArgs ?: customArgs
-
-        if (DpiVpnService.isRunning) {
-            VpnController.startVpn(
-                getApplication(),
-                name,
-                args,
-                bypassedSites
-            )
+        if (isVpnActive) {
+            notifySettingsLocked()
+            return
         }
-
+        updateSelectedStrategy(name)
         viewModelScope.launch {
             snackbarHostState.showSnackbar(getApplication<Application>().getString(R.string.msg_strategy_applied, name))
         }
