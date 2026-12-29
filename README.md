@@ -18,3 +18,4 @@ If you experience issues:
 4. Check the **Log Viewer** for native engine logs.
 
 **IF** it didn't help, make a discussion in [Issues](https://github.com/panrovskiy/NoZapret/issues) tab.
+
